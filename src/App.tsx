@@ -14,13 +14,11 @@ import { CollaboratorsTab } from './components/CollaboratorsTab';
 import { CollaboratorModal, ModalFunctionItem } from './components/CollaboratorModal';
 import { CollaboratorProfileTab } from './components/CollaboratorProfileTab';
 import { CompletedActivitiesTab } from './components/CompletedActivitiesTab';
-import { ComodatoTab } from './components/ComodatoTab';
 import { ClientsTab } from './components/ClientsTab';
 import {
   AppState,
   ClientRecord,
   Collaborator,
-  ComodatoRecord,
   CompletedActivityLog,
   Demand,
   DashboardTexts,
@@ -39,13 +37,11 @@ import {
 } from './utils';
 import {
   clearAllClientsFS,
-  clearAllComodatosFS,
   clearAllCompletedLogsFS,
   createCollaboratorFS,
   createDemandFS,
   deleteClientFS,
   deleteCollaboratorAndShiftDemandsFS,
-  deleteComodatoFS,
   deleteCompletedLogFS,
   deleteDemandFS,
   ensureWorkspaceInitialized,
@@ -59,7 +55,6 @@ import {
   updateCollaboratorFS,
   updateDemandFS,
   upsertClientFS,
-  upsertComodatoFS,
   upsertCompletedLogFS,
 } from './services/firestoreService';
 
@@ -275,13 +270,6 @@ export default function App() {
           onCompletedLogs: (logs) => {
             setState((prev) => {
               const next = { ...prev, logs };
-              saveState(next);
-              return next;
-            });
-          },
-          onComodatos: (comodatos) => {
-            setState((prev) => {
-              const next = { ...prev, comodatos };
               saveState(next);
               return next;
             });
@@ -771,80 +759,6 @@ export default function App() {
     }
   };
 
-  // Comodato / Venda / Recolha management
-  const handleSaveComodato = (
-    data: Omit<ComodatoRecord, 'id' | 'criadoEm'>,
-    editId?: string
-  ) => {
-    let savedRecord: ComodatoRecord | null = null;
-    updateState((prev) => {
-      const current = prev.comodatos || [];
-      if (editId) {
-        const nextList = current.map((r) => {
-          if (r.id === editId) {
-            savedRecord = { ...r, ...data, id: editId };
-            return savedRecord;
-          }
-          return r;
-        });
-        return { ...prev, comodatos: nextList };
-      }
-
-      const newRecord: ComodatoRecord = {
-        ...data,
-        id: sanitizeId(
-          `com-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          'com'
-        ),
-        criadoEm: new Date().toISOString(),
-      };
-      savedRecord = newRecord;
-      return {
-        ...prev,
-        comodatos: [newRecord, ...current],
-      };
-    });
-
-    if (savedRecord) {
-      runFS(
-        upsertComodatoFS(
-          savedRecord,
-          effectiveOwnerUid,
-          effectiveMemberUids,
-          Boolean(editId)
-        )
-      );
-    }
-  };
-
-  const handleDeleteComodato = (id: string) => {
-    if (!session || session.role !== 'manager') return;
-    updateState((prev) => ({
-      ...prev,
-      comodatos: (prev.comodatos || []).filter((r) => r.id !== id),
-    }));
-    runFS(deleteComodatoFS(id));
-  };
-
-  const handleClearComodatos = () => {
-    if (!session || session.role !== 'manager') return;
-    if (
-      window.confirm(
-        'Tem certeza de que deseja apagar todos os registros de comodato/venda?'
-      )
-    ) {
-      const ids = (stateRef.current.comodatos || []).map((c) => c.id);
-      updateState((prev) => ({
-        ...prev,
-        comodatos: [],
-      }));
-
-      if (ids.length > 0) {
-        runFS(clearAllComodatosFS(ids));
-      }
-    }
-  };
-
   // Clients (NB / Descrição) management
   const handleSaveClient = (
     data: { nb: string; descricao: string },
@@ -1312,11 +1226,9 @@ export default function App() {
       })()
     : undefined;
 
-  // Strict role-based isolation: collaborators can ONLY see their own routine, Comodato, and Cadastro de Clientes
+  // Strict role-based isolation: collaborators can ONLY see their own routine and Cadastro de Clientes
   const effectiveTab: NavTab = isManager
     ? activeTab
-    : activeTab === 'comodato'
-    ? 'comodato'
     : activeTab === 'clientes'
     ? 'clientes'
     : 'colab';
@@ -1344,7 +1256,7 @@ export default function App() {
         activeColabIndex={effectiveTab === 'colab' ? effectiveColabIndex : null}
         collaborators={state.cs}
         onChangeTab={(tab) => {
-          if (isManager || tab === 'colab' || tab === 'comodato' || tab === 'clientes') {
+          if (isManager || tab === 'colab' || tab === 'clientes') {
             setActiveTab(tab);
           }
         }}
@@ -1366,7 +1278,6 @@ export default function App() {
         onPrint={handlePrint}
         demandsCount={dashDemands.length}
         completedLogsCount={state.logs?.length || 0}
-        comodatosCount={state.comodatos?.length || 0}
         clientsCount={state.clients?.length || 0}
         userRole={isManager ? 'manager' : 'colab'}
         userColabIndex={resolvedSessionColabIndex}
@@ -1470,18 +1381,6 @@ export default function App() {
             selectedDashDate={selectedDashDate}
             onSelectDashDate={setSelectedDashDate}
             onNavigateToDash={() => setActiveTab('dash')}
-          />
-        )}
-
-        {/* Tab: Comodato (Accessible to Manager & Collaborators; only Manager Alisson can delete) */}
-        {effectiveTab === 'comodato' && (
-          <ComodatoTab
-            records={state.comodatos || []}
-            clients={state.clients || []}
-            onSaveRecord={handleSaveComodato}
-            onDeleteRecord={handleDeleteComodato}
-            onClearRecords={handleClearComodatos}
-            canDelete={isManager}
           />
         )}
 

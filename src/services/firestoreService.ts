@@ -73,7 +73,7 @@ export interface WorkspaceSubscriptionHandlers {
   onCollaborators: (cs: Collaborator[]) => void;
   onDemands: (ds: Demand[]) => void;
   onCompletedLogs: (logs: CompletedActivityLog[]) => void;
-  onComodatos: (comodatos: ComodatoRecord[]) => void;
+  onComodatos?: (comodatos: ComodatoRecord[]) => void;
   onClients: (clients: ClientRecord[]) => void;
   onTeamMembers?: (members: TeamMemberDoc[]) => void;
   onError: (error: Error) => void;
@@ -604,37 +604,40 @@ export function subscribeWorkspaceData(
     )
   );
 
-  // 5. Comodatos
-  unsubs.push(
-    onSnapshot(
-      buildWorkspaceQuery('comodatos'),
-      (snap) => {
-        const rows: ComodatoRecord[] = snap.docs
-          .map((d) => {
-            const data = d.data();
-            return {
-              id: String(data.id || d.id),
-              tipoOperacao: (['Empréstimo', 'Venda', 'Recolha'].includes(data.tipoOperacao)
-                ? data.tipoOperacao
-                : 'Empréstimo') as ComodatoOperationType,
-              mapa: String(data.mapa || ''),
-              motorista: String(data.motorista || ''),
-              placa: String(data.placa || ''),
-              observacao: String(data.observacao || ''),
-              data: String(data.data || ''),
-              nb: String(data.nb || ''),
-              cliente: String(data.cliente || ''),
-              quantidade: typeof data.quantidade === 'number' ? data.quantidade : 1,
-              tipoEquipamento: String(data.tipoEquipamento || ''),
-              criadoEm: String(data.criadoEm || ''),
-            };
-          })
-          .sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || ''));
-        handlers.onComodatos(rows);
-      },
-      handleSnapshotErr('comodatos')
-    )
-  );
+  // 5. Comodatos (optional)
+  if (handlers.onComodatos) {
+    const onComodatosHandler = handlers.onComodatos;
+    unsubs.push(
+      onSnapshot(
+        buildWorkspaceQuery('comodatos'),
+        (snap) => {
+          const rows: ComodatoRecord[] = snap.docs
+            .map((d) => {
+              const data = d.data();
+              return {
+                id: String(data.id || d.id),
+                tipoOperacao: (['Empréstimo', 'Venda', 'Recolha'].includes(data.tipoOperacao)
+                  ? data.tipoOperacao
+                  : 'Empréstimo') as ComodatoOperationType,
+                mapa: String(data.mapa || ''),
+                motorista: String(data.motorista || ''),
+                placa: String(data.placa || ''),
+                observacao: String(data.observacao || ''),
+                data: String(data.data || ''),
+                nb: String(data.nb || ''),
+                cliente: String(data.cliente || ''),
+                quantidade: typeof data.quantidade === 'number' ? data.quantidade : 1,
+                tipoEquipamento: String(data.tipoEquipamento || ''),
+                criadoEm: String(data.criadoEm || ''),
+              };
+            })
+            .sort((a, b) => (b.criadoEm || '').localeCompare(a.criadoEm || ''));
+          onComodatosHandler(rows);
+        },
+        handleSnapshotErr('comodatos')
+      )
+    );
+  }
 
   // 6. Clients
   unsubs.push(

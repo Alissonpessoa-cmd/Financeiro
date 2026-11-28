@@ -177,7 +177,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
       showFeedback(`Cliente NB ${cleanNb} atualizado com sucesso!`);
       setEditingId(null);
     } else {
-      showFeedback(`Cliente NB ${cleanNb} cadastrado e pronto para vincular no Comodato!`);
+      showFeedback(`Cliente NB ${cleanNb} cadastrado com sucesso!`);
     }
 
     setNb('');
@@ -283,7 +283,7 @@ export const ClientsTab: React.FC<ClientsTabProps> = ({
               </h2>
             </div>
             <p className="text-xs text-blue-100 mt-0.5">
-              Cadastre o número do cliente (NB) e sua descrição para preenchimento automático na aba Comodato.
+              Cadastre e consulte o número do cliente (NB) e sua descrição de forma centralizada.
             </p>
           </div>
 

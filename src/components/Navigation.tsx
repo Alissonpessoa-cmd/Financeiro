@@ -1,8 +1,8 @@
 import React from 'react';
-import { LayoutDashboard, Users, FileEdit, Printer, Plus, CheckCircle2, Package, Building2 } from 'lucide-react';
+import { LayoutDashboard, Users, FileEdit, Printer, Plus, CheckCircle2, Building2 } from 'lucide-react';
 import { Collaborator } from '../types';
 
-export type NavTab = 'dash' | 'realizadas' | 'comodato' | 'clientes' | 'colab' | 'colabs' | 'ed';
+export type NavTab = 'dash' | 'realizadas' | 'clientes' | 'colab' | 'colabs' | 'ed';
 
 interface NavigationProps {
   activeTab: NavTab;
@@ -14,7 +14,6 @@ interface NavigationProps {
   onPrint: () => void;
   demandsCount: number;
   completedLogsCount?: number;
-  comodatosCount?: number;
   clientsCount?: number;
   userRole?: 'manager' | 'colab';
   userColabIndex?: number;
@@ -30,12 +29,11 @@ export const Navigation: React.FC<NavigationProps> = ({
   onPrint,
   demandsCount,
   completedLogsCount = 0,
-  comodatosCount = 0,
   clientsCount = 0,
   userRole = 'manager',
   userColabIndex,
 }) => {
-  // If user is a collaborator, lock access ONLY to their own routine and Comodato tab
+  // If user is a collaborator, lock access ONLY to their own routine and Cadastro de Clientes tab
   if (userRole === 'colab' && typeof userColabIndex === 'number') {
     const currentColab = collaborators[userColabIndex];
 
@@ -46,7 +44,7 @@ export const Navigation: React.FC<NavigationProps> = ({
             type="button"
             onClick={() => onChangeTab('colab')}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-              activeTab !== 'comodato' && activeTab !== 'clientes'
+              activeTab !== 'clientes'
                 ? 'bg-[#0d3b73] text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white'
             }`}
@@ -56,28 +54,6 @@ export const Navigation: React.FC<NavigationProps> = ({
               style={{ backgroundColor: currentColab?.c || '#1e7fd8' }}
             />
             <span>Minhas Atividades &amp; Horários · {currentColab?.n || 'Colaborador'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onChangeTab('comodato')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-              activeTab === 'comodato'
-                ? 'bg-[#0d3b73] text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <Package className="w-4 h-4 shrink-0" />
-            <span>Comodato</span>
-            <span
-              className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono tabular-nums ${
-                activeTab === 'comodato'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-blue-100 dark:bg-blue-950/70 text-[#0d3b73] dark:text-blue-300'
-              }`}
-            >
-              {comodatosCount}
-            </span>
           </button>
 
           <button
@@ -160,33 +136,10 @@ export const Navigation: React.FC<NavigationProps> = ({
           </span>
         </button>
 
-        {/* Comodato (Mapa, Motorista, Placa, NB, Cliente, Equipamentos) */}
-        <button
-          onClick={() => onChangeTab('comodato')}
-          title="Controle de Comodato, Empréstimo e Venda por Mapa, Motorista e Equipamento"
-          className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-            activeTab === 'comodato'
-              ? 'bg-[#0d3b73] text-white shadow-sm'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Package className="w-4 h-4 shrink-0" />
-          <span>Comodato</span>
-          <span
-            className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono tabular-nums ${
-              activeTab === 'comodato'
-                ? 'bg-white/20 text-white'
-                : 'bg-blue-100 dark:bg-blue-950/70 text-[#0d3b73] dark:text-blue-300'
-            }`}
-          >
-            {comodatosCount}
-          </span>
-        </button>
-
         {/* Cadastro de Clientes (NB / Descrição) */}
         <button
           onClick={() => onChangeTab('clientes')}
-          title="Cadastro de Clientes (NB e Descrição) para preenchimento automático no Comodato"
+          title="Cadastro de Clientes (NB e Descrição)"
           className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'clientes'
               ? 'bg-[#0d3b73] text-white shadow-sm'
