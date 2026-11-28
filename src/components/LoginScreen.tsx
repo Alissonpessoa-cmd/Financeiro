@@ -75,6 +75,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ collaborators, onLogin
         name: matchedColab.n,
         role: 'colab',
         colabIndex: matchedIndex,
+        colabId: matchedColab.id,
       };
       saveSession(session);
       onLoginSuccess(session);

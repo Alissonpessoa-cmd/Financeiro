@@ -60,6 +60,7 @@ export interface UserSession {
   name: string;
   role: 'manager' | 'colab';
   colabIndex?: number;
+  colabId?: string;
 }
 
 export interface DashboardTexts {

@@ -975,7 +975,8 @@ export async function upsertClientFS(
   const payload = buildClientCreatePayload(cli, ownerUid, memberUids);
   const ref = doc(db, 'clients', payload.id);
   try {
-    if (isEdit) {
+    const snap = isEdit ? null : await getDoc(ref);
+    if (isEdit || snap?.exists()) {
       await updateDoc(ref, {
         nb: payload.nb,
         descricao: payload.descricao,

@@ -65,6 +65,15 @@ import {
 
 const WORKSPACE_OWNER_ID = 'painel-fin-v1';
 
+function hashString36(str: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
 function syncDemandToLogs(
   prevLogs: CompletedActivityLog[] | undefined,
   demand: Demand,
@@ -94,7 +103,7 @@ function syncDemandToLogs(
     const existing = matchIdx >= 0 ? logs[matchIdx] : undefined;
 
     const entry: CompletedActivityLog = {
-      id: existing?.id || sanitizeId(`log-${demand.id}-${Date.now()}`, 'log'),
+      id: existing?.id || sanitizeId(`log-${demand.id}-${dateStr}`, 'log'),
       demandId: demand.id,
       colabIndex: demand.c,
       colabName: colab?.n || existing?.colabName || 'Colaborador',
@@ -179,6 +188,7 @@ export default function App() {
   const textDebounceRef = useRef<number | null>(null);
   const colabDebounceRef = useRef<Record<string, number>>({});
   const demandDebounceRef = useRef<Record<string, number>>({});
+  const obsDebounceRef = useRef<Record<string, number>>({});
 
   // Dark mode
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -216,6 +226,7 @@ export default function App() {
           onSettings: (texts, ownerUid, members) => {
             setWorkspaceOwnerUid(ownerUid || WORKSPACE_OWNER_ID);
             setMemberUids(members.length > 0 ? members : [WORKSPACE_OWNER_ID]);
+            if (textDebounceRef.current !== null) return;
             setState((prev) => {
               const next = { ...prev, t: texts };
               saveState(next);
@@ -224,14 +235,39 @@ export default function App() {
           },
           onCollaborators: (cs) => {
             setState((prev) => {
-              const next = { ...prev, cs };
+              const prevById = new Map(prev.cs.map((c) => [c.id, c]));
+              const mergedCs = cs.map((remote) => {
+                if (colabDebounceRef.current[remote.id]) {
+                  const local = prevById.get(remote.id);
+                  if (local) {
+                    return { ...remote, n: local.n, d: local.d, c: local.c };
+                  }
+                }
+                return remote;
+              });
+              const next = { ...prev, cs: mergedCs };
               saveState(next);
               return next;
             });
           },
           onDemands: (ds) => {
             setState((prev) => {
-              const next = { ...prev, ds };
+              const prevById = new Map(prev.ds.map((d) => [d.id, d]));
+              const mergedDs = ds.map((remote) => {
+                const local = prevById.get(remote.id);
+                if (!local) return remote;
+                const hasActivityDebounce = Boolean(demandDebounceRef.current[remote.id]);
+                const hasObsDebounce = Boolean(obsDebounceRef.current[remote.id]);
+                if (hasActivityDebounce || hasObsDebounce) {
+                  return {
+                    ...remote,
+                    ...(hasActivityDebounce ? { a: local.a } : {}),
+                    ...(hasObsDebounce ? { obs: local.obs } : {}),
+                  };
+                }
+                return remote;
+              });
+              const next = { ...prev, ds: mergedDs };
               saveState(next);
               return next;
             });
@@ -435,7 +471,10 @@ export default function App() {
         if (
           updated.s === 'conc' ||
           updates.s !== undefined ||
-          updates.concluidoEm !== undefined
+          updates.concluidoEm !== undefined ||
+          updates.obs !== undefined ||
+          updates.horaInicio !== undefined ||
+          updates.horaFim !== undefined
         ) {
           syncResult = syncDemandToLogs(nextLogs, updated, prev.cs);
           nextLogs = syncResult.logs;
@@ -451,11 +490,34 @@ export default function App() {
 
     const resolvedSync = syncResult as ReturnType<typeof syncDemandToLogs> | null;
     if (targetUpdated) {
-      runFS(updateDemandFS(demandId, updates));
-      if (resolvedSync?.upsertedLog) {
-        runFS(upsertCompletedLogFS(resolvedSync.upsertedLog, effectiveOwnerUid, effectiveMemberUids));
-      } else if (resolvedSync?.removedLogId) {
-        runFS(deleteCompletedLogFS(resolvedSync.removedLogId));
+      const updated = targetUpdated as Demand;
+      const updateKeys = Object.keys(updates);
+      const isObsOnly = updateKeys.length === 1 && updates.obs !== undefined;
+
+      if (isObsOnly) {
+        if (obsDebounceRef.current[demandId]) {
+          window.clearTimeout(obsDebounceRef.current[demandId]);
+        }
+        obsDebounceRef.current[demandId] = window.setTimeout(() => {
+          delete obsDebounceRef.current[demandId];
+          runFS(updateDemandFS(demandId, { obs: updated.obs || '' }));
+          if (resolvedSync?.upsertedLog) {
+            runFS(upsertCompletedLogFS(resolvedSync.upsertedLog, effectiveOwnerUid, effectiveMemberUids));
+          }
+        }, 350);
+      } else {
+        const patch: Partial<Demand> = { ...updates };
+        if (obsDebounceRef.current[demandId]) {
+          window.clearTimeout(obsDebounceRef.current[demandId]);
+          delete obsDebounceRef.current[demandId];
+          patch.obs = updated.obs || '';
+        }
+        runFS(updateDemandFS(demandId, patch));
+        if (resolvedSync?.upsertedLog) {
+          runFS(upsertCompletedLogFS(resolvedSync.upsertedLog, effectiveOwnerUid, effectiveMemberUids));
+        } else if (resolvedSync?.removedLogId) {
+          runFS(deleteCompletedLogFS(resolvedSync.removedLogId));
+        }
       }
     }
   };
@@ -471,6 +533,7 @@ export default function App() {
       window.clearTimeout(textDebounceRef.current);
     }
     textDebounceRef.current = window.setTimeout(() => {
+      textDebounceRef.current = null;
       runFS(saveDashboardTextsFS(nextState.t, effectiveOwnerUid, effectiveMemberUids));
     }, 350);
   };
@@ -520,6 +583,7 @@ export default function App() {
         window.clearTimeout(colabDebounceRef.current[target.id]);
       }
       colabDebounceRef.current[target.id] = window.setTimeout(() => {
+        delete colabDebounceRef.current[target.id];
         runFS(updateCollaboratorFS(target.id, { [field]: value } as Partial<Collaborator>));
       }, 350);
     }
@@ -647,6 +711,7 @@ export default function App() {
           window.clearTimeout(demandDebounceRef.current[updated.id]);
         }
         demandDebounceRef.current[updated.id] = window.setTimeout(() => {
+          delete demandDebounceRef.current[updated.id];
           runFS(updateDemandFS(updated.id, patch));
         }, 350);
       } else {
@@ -821,10 +886,7 @@ export default function App() {
       }
 
       const newClient: ClientRecord = {
-        id: sanitizeId(
-          `cli-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          'cli'
-        ),
+        id: sanitizeId(`cli-nb-${hashString36(cleanNb.toLowerCase())}`, 'cli'),
         nb: cleanNb,
         descricao: cleanDesc,
         criadoEm: new Date().toISOString(),
@@ -852,7 +914,7 @@ export default function App() {
     items: Array<{ nb: string; descricao: string }>
   ): number => {
     let importedCount = 0;
-    const batchUpserts: Array<{ record: ClientRecord; isEdit: boolean }> = [];
+    const batchUpsertsById = new Map<string, { record: ClientRecord; isEdit: boolean }>();
 
     updateState((prev) => {
       const next = [...(prev.clients || [])];
@@ -862,7 +924,7 @@ export default function App() {
         if (key) indexByNb.set(key, idx);
       });
 
-      items.forEach((item, i) => {
+      items.forEach((item) => {
         const cleanNb = item.nb.trim();
         const cleanDesc = item.descricao.trim();
         if (!cleanNb || !cleanDesc) return;
@@ -875,20 +937,21 @@ export default function App() {
             descricao: cleanDesc,
           };
           next[existingIdx] = updated;
-          batchUpserts.push({ record: updated, isEdit: true });
+          const prevEntry = batchUpsertsById.get(updated.id);
+          batchUpsertsById.set(updated.id, {
+            record: updated,
+            isEdit: prevEntry ? prevEntry.isEdit : true,
+          });
         } else {
           indexByNb.set(key, next.length);
           const created: ClientRecord = {
-            id: sanitizeId(
-              `cli-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-              'cli'
-            ),
+            id: sanitizeId(`cli-nb-${hashString36(key)}`, 'cli'),
             nb: cleanNb,
             descricao: cleanDesc,
             criadoEm: new Date().toISOString(),
           };
           next.push(created);
-          batchUpserts.push({ record: created, isEdit: false });
+          batchUpsertsById.set(created.id, { record: created, isEdit: false });
         }
         importedCount += 1;
       });
@@ -896,6 +959,7 @@ export default function App() {
       return { ...prev, clients: next };
     });
 
+    const batchUpserts = Array.from(batchUpsertsById.values());
     if (batchUpserts.length > 0) {
       runFS(importClientsBatchFS(batchUpserts, effectiveOwnerUid, effectiveMemberUids));
     }
@@ -1231,6 +1295,23 @@ export default function App() {
   const isManager = session.role === 'manager';
   const roleLabel = isManager ? 'Gestor' : 'Colaborador';
 
+  const resolvedSessionColabIndex = !isManager
+    ? (() => {
+        if (session.colabId) {
+          const byId = state.cs.findIndex((c) => c.id === session.colabId);
+          if (byId >= 0) return byId;
+        }
+        if (session.name) {
+          const target = session.name.trim().toLowerCase();
+          const byName = state.cs.findIndex((c) => c.n.trim().toLowerCase() === target);
+          if (byName >= 0) return byName;
+        }
+        return typeof session.colabIndex === 'number' && state.cs[session.colabIndex]
+          ? session.colabIndex
+          : 0;
+      })()
+    : undefined;
+
   // Strict role-based isolation: collaborators can ONLY see their own routine, Comodato, and Cadastro de Clientes
   const effectiveTab: NavTab = isManager
     ? activeTab
@@ -1241,9 +1322,7 @@ export default function App() {
     : 'colab';
   const effectiveColabIndex: number = isManager
     ? activeColabProfileIndex
-    : typeof session.colabIndex === 'number'
-    ? session.colabIndex
-    : 0;
+    : resolvedSessionColabIndex ?? 0;
 
   return (
     <div className="min-h-screen bg-[#eef3f9] dark:bg-[#0e1623] text-[#14263f] dark:text-[#e8eef7] font-sans antialiased flex flex-col transition-colors duration-200">
@@ -1290,7 +1369,7 @@ export default function App() {
         comodatosCount={state.comodatos?.length || 0}
         clientsCount={state.clients?.length || 0}
         userRole={isManager ? 'manager' : 'colab'}
-        userColabIndex={session.colabIndex}
+        userColabIndex={resolvedSessionColabIndex}
       />
 
       {/* Main Content Area */}
