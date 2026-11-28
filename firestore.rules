@@ -295,7 +295,7 @@ service cloud.firestore {
 
     // Collaborators
     match /collaborators/{collabId} {
-      allow get: if isValidId(collabId) && existing().ownerUid == 'painel-fin-v1';
+      allow get: if isValidId(collabId) && (resource == null || existing().ownerUid == 'painel-fin-v1');
       allow list: if resource.data.ownerUid == 'painel-fin-v1';
       allow create: if isValidId(collabId) &&
         isValidCollaborator(incoming(), collabId) &&
@@ -313,7 +313,7 @@ service cloud.firestore {
 
     // Demands
     match /demands/{demandId} {
-      allow get: if isValidId(demandId) && existing().ownerUid == 'painel-fin-v1';
+      allow get: if isValidId(demandId) && (resource == null || existing().ownerUid == 'painel-fin-v1');
       allow list: if resource.data.ownerUid == 'painel-fin-v1';
       allow create: if isValidId(demandId) &&
         isValidDemand(incoming(), demandId) &&
@@ -331,7 +331,7 @@ service cloud.firestore {
 
     // Completed Activity Logs
     match /completedLogs/{logId} {
-      allow get: if isValidId(logId) && existing().ownerUid == 'painel-fin-v1';
+      allow get: if isValidId(logId) && (resource == null || existing().ownerUid == 'painel-fin-v1');
       allow list: if resource.data.ownerUid == 'painel-fin-v1';
       allow create: if isValidId(logId) &&
         isValidCompletedLog(incoming(), logId) &&
@@ -347,7 +347,7 @@ service cloud.firestore {
 
     // Comodatos
     match /comodatos/{comodatoId} {
-      allow get: if isValidId(comodatoId) && existing().ownerUid == 'painel-fin-v1';
+      allow get: if isValidId(comodatoId) && (resource == null || existing().ownerUid == 'painel-fin-v1');
       allow list: if resource.data.ownerUid == 'painel-fin-v1';
       allow create: if isValidId(comodatoId) &&
         isValidComodato(incoming(), comodatoId) &&
@@ -363,7 +363,7 @@ service cloud.firestore {
 
     // Clients (NB / Descrição)
     match /clients/{clientId} {
-      allow get: if isValidId(clientId) && existing().ownerUid == 'painel-fin-v1';
+      allow get: if isValidId(clientId) && (resource == null || existing().ownerUid == 'painel-fin-v1');
       allow list: if resource.data.ownerUid == 'painel-fin-v1';
       allow create: if isValidId(clientId) &&
         isValidClient(incoming(), clientId) &&
