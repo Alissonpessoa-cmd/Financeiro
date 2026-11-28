@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Check, Plus, Clock } from 'lucide-react';
 import { Collaborator, Demand, Frequency, PriorityKey, StatusKey, FREQUENCIES } from '../types';
-import { calculateDuration } from '../utils';
+import { calculateDuration, isDailyFrequency } from '../utils';
 
 interface DemandModalProps {
   isOpen: boolean;
@@ -74,7 +74,7 @@ export const DemandModal: React.FC<DemandModalProps> = ({
         c: colabIndex,
         a: activity.trim(),
         f: frequency,
-        p: frequency === 'Diária' ? '' : deadline,
+        p: isDailyFrequency(frequency) ? '' : deadline,
         s: status,
         pr: priority,
         horaInicio,
@@ -154,7 +154,7 @@ export const DemandModal: React.FC<DemandModalProps> = ({
                 onChange={(e) => {
                   const nextFreq = e.target.value as Frequency;
                   setFrequency(nextFreq);
-                  if (nextFreq !== 'Diária' && !deadline) {
+                  if (!isDailyFrequency(nextFreq) && !deadline) {
                     setDeadline(defaultDate || new Date().toISOString().split('T')[0]);
                   }
                 }}
@@ -172,7 +172,7 @@ export const DemandModal: React.FC<DemandModalProps> = ({
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                 Prazo / Data Limite
               </label>
-              {frequency === 'Diária' ? (
+              {isDailyFrequency(frequency) ? (
                 <div className="px-3 py-2 rounded-lg border border-blue-200 dark:border-blue-800/60 bg-blue-50/70 dark:bg-blue-950/30 text-[11px] font-semibold text-blue-700 dark:text-blue-300 flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 shrink-0" />
                   <span>Sem data prazo (apenas por horário)</span>

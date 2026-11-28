@@ -23,8 +23,21 @@ export function calculatePercentage(part: number, total: number): number {
   return Math.round((part / total) * 100);
 }
 
+export function isDailyFrequency(frequency?: string): boolean {
+  return frequency === 'Diária' || frequency === 'Várias vezes ao dia';
+}
+
+export function isRepeatableDemand(demand: Pick<Demand, 'a' | 'f'>): boolean {
+  if (demand.f === 'Várias vezes ao dia') return true;
+  const normalized = (demand.a || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return normalized.includes('prestacao de contas');
+}
+
 export function isOverdue(dateStr?: string, status?: string, frequency?: string): boolean {
-  if (frequency === 'Diária' || !dateStr || status === 'conc') return false;
+  if (isDailyFrequency(frequency) || !dateStr || status === 'conc') return false;
   try {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -116,7 +129,7 @@ export function exportToCSV(state: AppState) {
     const colab = state.cs[d.c]?.n || 'Desconhecido';
     const status = STATUS_META[d.s]?.label || d.s;
     const priority = PRIORITY_META[d.pr]?.label || d.pr;
-    const deadline = d.f === 'Diária' ? 'Por horário (Diária)' : formatDate(d.p);
+    const deadline = isDailyFrequency(d.f) ? `Por horário (${d.f})` : formatDate(d.p);
     const completionDate = d.dataConclusao ? formatDate(d.dataConclusao) : '';
     const duration = calculateDuration(d.horaInicio, d.horaFim);
     const obs = d.obs || '';

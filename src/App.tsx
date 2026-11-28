@@ -14,11 +14,13 @@ import { CollaboratorsTab } from './components/CollaboratorsTab';
 import { CollaboratorModal, ModalFunctionItem } from './components/CollaboratorModal';
 import { CollaboratorProfileTab } from './components/CollaboratorProfileTab';
 import { CompletedActivitiesTab } from './components/CompletedActivitiesTab';
+import { ComodatoTab } from './components/ComodatoTab';
 import { ClientsTab } from './components/ClientsTab';
 import {
   AppState,
   ClientRecord,
   Collaborator,
+  ComodatoRecord,
   CompletedActivityLog,
   Demand,
   DashboardTexts,
@@ -29,7 +31,9 @@ import {
 import { loadState, saveState, getSeedData } from './data';
 import {
   exportToCSV,
+  isDailyFrequency,
   isHiddenUntilNextReset,
+  isRepeatableDemand,
   getTodayYYYYMMDD,
   calculateDuration,
   calculateDurationMinutes,
@@ -37,11 +41,13 @@ import {
 } from './utils';
 import {
   clearAllClientsFS,
+  clearAllComodatosFS,
   clearAllCompletedLogsFS,
   createCollaboratorFS,
   createDemandFS,
   deleteClientFS,
   deleteCollaboratorAndShiftDemandsFS,
+  deleteComodatoFS,
   deleteCompletedLogFS,
   deleteDemandFS,
   ensureWorkspaceInitialized,
@@ -55,6 +61,7 @@ import {
   updateCollaboratorFS,
   updateDemandFS,
   upsertClientFS,
+  upsertComodatoFS,
   upsertCompletedLogFS,
 } from './services/firestoreService';
 
@@ -79,6 +86,9 @@ function syncDemandToLogs(
   removedLogId: string | null;
 } {
   const logs = [...(prevLogs || [])];
+  if (isRepeatableDemand(demand)) {
+    return { logs, upsertedLog: null, removedLogId: null };
+  }
   const today = getTodayYYYYMMDD();
   const dateStr =
     demand.dataConclusao ||
@@ -276,6 +286,13 @@ export default function App() {
               return next;
             });
           },
+          onComodatos: (comodatos) => {
+            setState((prev) => {
+              const next = { ...prev, comodatos };
+              saveState(next);
+              return next;
+            });
+          },
           onClients: (clients) => {
             setState((prev) => {
               const next = { ...prev, clients };
@@ -365,7 +382,7 @@ export default function App() {
         c: resolvedColabIndex >= 0 ? resolvedColabIndex : log.colabIndex,
         a: log.atividade,
         f: log.frequencia || 'Diária',
-        p: log.frequencia === 'Diária' ? '' : selectedDashDate,
+        p: isDailyFrequency(log.frequencia) ? '' : selectedDashDate,
         s: 'conc' as StatusKey,
         pr: log.prioridade || 'med',
         horaInicio: log.horaInicio,
@@ -511,6 +528,79 @@ export default function App() {
         }
       }
     }
+  };
+
+  // Finalize demand via "Concluído" button: repeatable activities log a new execution and stay open for the next one
+  const handleCompleteDemand = (demandId: string) => {
+    const target = stateRef.current.ds.find((d) => d.id === demandId);
+    if (!target) return;
+
+    if (!isRepeatableDemand(target)) {
+      handleUpdateDemandFields(demandId, {
+        s: 'conc' as StatusKey,
+        concluidoEm: new Date().toISOString(),
+        dataConclusao: target.dataConclusao || getTodayYYYYMMDD(),
+      });
+      return;
+    }
+
+    if (obsDebounceRef.current[demandId]) {
+      window.clearTimeout(obsDebounceRef.current[demandId]);
+      delete obsDebounceRef.current[demandId];
+    }
+
+    const today = getTodayYYYYMMDD();
+    const nowIso = new Date().toISOString();
+    const hInicio = target.horaInicio || '08:00';
+    const hFim = target.horaFim || '12:00';
+    const colab = stateRef.current.cs[target.c];
+
+    const entry: CompletedActivityLog = {
+      id: sanitizeId(
+        `log-${target.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        'log'
+      ),
+      demandId: target.id,
+      colabIndex: target.c,
+      colabName: colab?.n || 'Colaborador',
+      colabColor: colab?.c || '#1e7fd8',
+      atividade: target.a,
+      frequencia: target.f || 'Diária',
+      prioridade: (target.pr || 'med') as PriorityKey,
+      horaInicio: hInicio,
+      horaFim: hFim,
+      duracao: calculateDuration(hInicio, hFim),
+      duracaoMinutos: calculateDurationMinutes(hInicio, hFim),
+      dataConclusao: today,
+      concluidoEm: nowIso,
+      obs: target.obs || '',
+    };
+
+    updateState((prev) => ({
+      ...prev,
+      ds: prev.ds.map((d) =>
+        d.id === demandId
+          ? {
+              ...d,
+              s: 'nao' as StatusKey,
+              obs: '',
+              concluidoEm: '',
+              dataConclusao: '',
+            }
+          : d
+      ),
+      logs: [entry, ...(prev.logs || [])],
+    }));
+
+    runFS(
+      updateDemandFS(demandId, {
+        s: 'nao',
+        obs: '',
+        concluidoEm: '',
+        dataConclusao: '',
+      })
+    );
+    runFS(upsertCompletedLogFS(entry, effectiveOwnerUid, effectiveMemberUids));
   };
 
   // Text updates (debounced write to Firestore)
@@ -758,6 +848,84 @@ export default function App() {
 
       if (logIds.length > 0) {
         runFS(clearAllCompletedLogsFS(logIds));
+      }
+    }
+  };
+
+  // Comodato management
+  const handleSaveComodato = (
+    data: Omit<ComodatoRecord, 'id' | 'criadoEm'>,
+    editId?: string
+  ) => {
+    let savedRecord: ComodatoRecord | null = null;
+    let isUpdate = false;
+
+    updateState((prev) => {
+      const current = prev.comodatos || [];
+
+      if (editId) {
+        isUpdate = true;
+        const next = current.map((rec) => {
+          if (rec.id === editId) {
+            savedRecord = { ...rec, ...data };
+            return savedRecord;
+          }
+          return rec;
+        });
+        return { ...prev, comodatos: next };
+      }
+
+      const newRecord: ComodatoRecord = {
+        ...data,
+        id: sanitizeId(
+          `com-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          'com'
+        ),
+        criadoEm: new Date().toISOString(),
+      };
+      savedRecord = newRecord;
+      return {
+        ...prev,
+        comodatos: [newRecord, ...current],
+      };
+    });
+
+    if (savedRecord) {
+      runFS(
+        upsertComodatoFS(
+          savedRecord,
+          effectiveOwnerUid,
+          effectiveMemberUids,
+          isUpdate
+        )
+      );
+    }
+  };
+
+  const handleDeleteComodato = (id: string) => {
+    if (!session || session.role !== 'manager') return;
+    updateState((prev) => ({
+      ...prev,
+      comodatos: (prev.comodatos || []).filter((r) => r.id !== id),
+    }));
+    runFS(deleteComodatoFS(id));
+  };
+
+  const handleClearComodatos = () => {
+    if (!session || session.role !== 'manager') return;
+    if (
+      window.confirm(
+        'Tem certeza de que deseja apagar todos os registros de comodato?'
+      )
+    ) {
+      const ids = (stateRef.current.comodatos || []).map((r) => r.id);
+      updateState((prev) => ({
+        ...prev,
+        comodatos: [],
+      }));
+
+      if (ids.length > 0) {
+        runFS(clearAllComodatosFS(ids));
       }
     }
   };
@@ -1119,7 +1287,7 @@ export default function App() {
               horaFim: fn.horaFim,
               f: freq,
               p:
-                freq === 'Diária'
+                isDailyFrequency(freq)
                   ? ''
                   : existing.p || prev.t.data || new Date().toISOString().split('T')[0],
             };
@@ -1131,7 +1299,7 @@ export default function App() {
             a: fn.a,
             f: freq,
             p:
-              freq === 'Diária'
+              isDailyFrequency(freq)
                 ? ''
                 : prev.t.data || new Date().toISOString().split('T')[0],
             s: 'nao',
@@ -1229,9 +1397,11 @@ export default function App() {
       })()
     : undefined;
 
-  // Strict role-based isolation: collaborators can ONLY see their own routine and Cadastro de Clientes
+  // Strict role-based isolation: collaborators can ONLY see their own routine, Comodato, and Cadastro de Clientes
   const effectiveTab: NavTab = isManager
     ? activeTab
+    : activeTab === 'comodato'
+    ? 'comodato'
     : activeTab === 'clientes'
     ? 'clientes'
     : 'colab';
@@ -1259,7 +1429,7 @@ export default function App() {
         activeColabIndex={effectiveTab === 'colab' ? effectiveColabIndex : null}
         collaborators={state.cs}
         onChangeTab={(tab) => {
-          if (isManager || tab === 'colab' || tab === 'clientes') {
+          if (isManager || tab === 'colab' || tab === 'comodato' || tab === 'clientes') {
             setActiveTab(tab);
           }
         }}
@@ -1281,6 +1451,7 @@ export default function App() {
         onPrint={handlePrint}
         demandsCount={dashDemands.length}
         completedLogsCount={state.logs?.length || 0}
+        comodatosCount={state.comodatos?.length || 0}
         clientsCount={state.clients?.length || 0}
         userRole={isManager ? 'manager' : 'colab'}
         userColabIndex={resolvedSessionColabIndex}
@@ -1387,6 +1558,18 @@ export default function App() {
           />
         )}
 
+        {/* Tab: Controle de Comodato */}
+        {effectiveTab === 'comodato' && (
+          <ComodatoTab
+            records={state.comodatos || []}
+            clients={state.clients || []}
+            onSaveRecord={handleSaveComodato}
+            onDeleteRecord={handleDeleteComodato}
+            onClearRecords={handleClearComodatos}
+            canDelete={isManager}
+          />
+        )}
+
         {/* Tab: Cadastro de Clientes (NB / Descrição) */}
         {effectiveTab === 'clientes' && (
           <ClientsTab
@@ -1404,11 +1587,13 @@ export default function App() {
           <CollaboratorProfileTab
             collaborators={state.cs}
             demands={state.ds}
+            completedLogs={state.logs || []}
             activeColabIndex={effectiveColabIndex}
             onSelectColabIndex={(idx) => {
               if (isManager) setActiveColabProfileIndex(idx);
             }}
             onUpdateDemand={handleUpdateDemandFields}
+            onCompleteDemand={handleCompleteDemand}
             onOpenNewDemand={(colabIndex) => {
               if (isManager) {
                 setDemandToEdit(null);

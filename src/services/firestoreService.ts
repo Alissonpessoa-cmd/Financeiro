@@ -27,7 +27,7 @@ import {
   StatusKey,
 } from '../types';
 import { DEFAULT_TEXTS } from '../data';
-import { calculateDuration, calculateDurationMinutes, getTodayYYYYMMDD } from '../utils';
+import { calculateDuration, calculateDurationMinutes, getTodayYYYYMMDD, isDailyFrequency } from '../utils';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'alissonpessoa123@hotmail.com';
 
@@ -275,7 +275,7 @@ function buildDemandCreatePayload(
     c: Math.max(0, Math.min(500, typeof demand.c === 'number' ? Math.floor(demand.c) : 0)),
     a: truncateStr(demand.a, BLUEPRINT_LIMITS.demandActivityMax),
     f: truncateStr(demand.f || 'Diária', BLUEPRINT_LIMITS.frequencyMax),
-    p: truncateStr(demand.f === 'Diária' ? '' : demand.p || '', BLUEPRINT_LIMITS.dataMax),
+    p: truncateStr(isDailyFrequency(demand.f) ? '' : demand.p || '', BLUEPRINT_LIMITS.dataMax),
     s: status,
     pr: priority,
     horaInicio: truncateStr(demand.horaInicio || '08:00', BLUEPRINT_LIMITS.timeMax),

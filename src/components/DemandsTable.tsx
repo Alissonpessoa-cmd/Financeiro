@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Search, Filter, AlertCircle, Edit3, Trash2, CheckCircle2, Clock, MessageSquare, Calendar } from 'lucide-react';
 import { Collaborator, Demand, StatusKey, PriorityKey, STATUS_META, PRIORITY_META } from '../types';
-import { formatDate, isOverdue } from '../utils';
+import { formatDate, isDailyFrequency, isOverdue } from '../utils';
 
 interface DemandsTableProps {
   collaborators: Collaborator[];
@@ -226,9 +226,9 @@ export const DemandsTable: React.FC<DemandsTableProps> = ({
                       </button>
                     </td>
 
-                    {/* Prazo (Por horário for Diária, calendar date for periodic tasks) */}
+                    {/* Prazo (Por horário for Diária/Várias vezes ao dia, calendar date for periodic tasks) */}
                     <td className="py-2.5 px-2 whitespace-nowrap tabular-nums">
-                      {d.f === 'Diária' ? (
+                      {isDailyFrequency(d.f) ? (
                         <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 dark:bg-slate-700/70 text-slate-600 dark:text-slate-300">
                           Por horário
                         </span>

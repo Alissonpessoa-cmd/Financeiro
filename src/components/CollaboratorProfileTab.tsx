@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Clock,
   Plus,
@@ -18,16 +18,19 @@ import {
   MessageSquare,
   Eye,
   EyeOff,
+  Repeat,
 } from 'lucide-react';
-import { Collaborator, Demand, StatusKey, PriorityKey, STATUS_META, PRIORITY_META, FREQUENCIES } from '../types';
-import { calculateDuration, formatDate, isOverdue, calculatePercentage, isCurrentlyActiveTime, isHiddenUntilNextReset, getTodayYYYYMMDD } from '../utils';
+import { Collaborator, CompletedActivityLog, Demand, StatusKey, PriorityKey, STATUS_META, PRIORITY_META, FREQUENCIES } from '../types';
+import { calculateDuration, formatDate, isOverdue, calculatePercentage, isCurrentlyActiveTime, isHiddenUntilNextReset, getTodayYYYYMMDD, isDailyFrequency, isRepeatableDemand } from '../utils';
 
 interface CollaboratorProfileTabProps {
   collaborators: Collaborator[];
   demands: Demand[];
+  completedLogs?: CompletedActivityLog[];
   activeColabIndex: number;
   onSelectColabIndex: (index: number) => void;
   onUpdateDemand: (demandId: string, updates: Partial<Demand>) => void;
+  onCompleteDemand?: (demandId: string) => void;
   onOpenNewDemand: (colabIndex: number) => void;
   onEditDemand: (demand: Demand) => void;
   onDeleteDemand: (demandId: string) => void;
@@ -39,9 +42,11 @@ interface CollaboratorProfileTabProps {
 export const CollaboratorProfileTab: React.FC<CollaboratorProfileTabProps> = ({
   collaborators,
   demands,
+  completedLogs = [],
   activeColabIndex,
   onSelectColabIndex,
   onUpdateDemand,
+  onCompleteDemand,
   onOpenNewDemand,
   onEditDemand,
   onDeleteDemand,
@@ -50,6 +55,7 @@ export const CollaboratorProfileTab: React.FC<CollaboratorProfileTabProps> = ({
   isManager = true,
 }) => {
   const [savedFeedbackId, setSavedFeedbackId] = useState<string | null>(null);
+  const [repeatSavedId, setRepeatSavedId] = useState<string | null>(null);
   const [showHiddenCompleted, setShowHiddenCompleted] = useState(false);
 
   const triggerSavedFeedback = (id: string) => {
@@ -58,6 +64,24 @@ export const CollaboratorProfileTab: React.FC<CollaboratorProfileTabProps> = ({
       setSavedFeedbackId((current) => (current === id ? null : current));
     }, 2500);
   };
+
+  const triggerRepeatFeedback = (id: string) => {
+    setRepeatSavedId(id);
+    setTimeout(() => {
+      setRepeatSavedId((current) => (current === id ? null : current));
+    }, 3000);
+  };
+
+  const todayStr = getTodayYYYYMMDD();
+  const todayLogCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    completedLogs.forEach((log) => {
+      if (log.dataConclusao === todayStr && log.demandId) {
+        map.set(log.demandId, (map.get(log.demandId) || 0) + 1);
+      }
+    });
+    return map;
+  }, [completedLogs, todayStr]);
 
   const currentColab = collaborators[activeColabIndex] || collaborators[0];
   const colabDemands = demands.filter((d) => d.c === activeColabIndex);
@@ -69,11 +93,17 @@ export const CollaboratorProfileTab: React.FC<CollaboratorProfileTabProps> = ({
     return tA.localeCompare(tB);
   });
 
-  // Demands hidden until 07:00 AM next day vs visible demands
-  const hiddenCompletedDemands = sortedDemands.filter((d) => isHiddenUntilNextReset(d.concluidoEm));
-  const visibleDemands = sortedDemands.filter((d) => !isHiddenUntilNextReset(d.concluidoEm));
+  // Demands hidden until 07:00 AM next day vs visible demands (repeatable activities always stay visible)
+  const hiddenCompletedDemands = sortedDemands.filter(
+    (d) => !isRepeatableDemand(d) && isHiddenUntilNextReset(d.concluidoEm)
+  );
+  const visibleDemands = sortedDemands.filter(
+    (d) => isRepeatableDemand(d) || !isHiddenUntilNextReset(d.concluidoEm)
+  );
 
-  const completedCount = colabDemands.filter((d) => d.s === 'conc').length;
+  const completedCount = colabDemands.filter(
+    (d) => d.s === 'conc' || (isRepeatableDemand(d) && (todayLogCounts.get(d.id) || 0) > 0)
+  ).length;
   const completionPct = calculatePercentage(completedCount, colabDemands.length);
 
   // Total allocated minutes
@@ -249,19 +279,26 @@ export const CollaboratorProfileTab: React.FC<CollaboratorProfileTabProps> = ({
                     </p>
                   )}
 
-                  <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-slate-200/60 dark:border-slate-700/60 text-[11px]">
+                  <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-slate-200/60 dark:border-slate-700/60 text-[11px] gap-2">
                     <span className="text-slate-500 dark:text-slate-400 font-medium">
                       {d.f || 'Diária'}
                     </span>
-                    <span
-                      className="px-2 py-0.5 rounded font-bold"
-                      style={{
-                        backgroundColor: statusMeta.bg,
-                        color: statusMeta.color === '#f0a020' ? '#92400e' : statusMeta.color,
-                      }}
-                    >
-                      {statusMeta.label}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {isRepeatableDemand(d) && (todayLogCounts.get(d.id) || 0) > 0 && (
+                        <span className="px-2 py-0.5 rounded font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                          {todayLogCounts.get(d.id)}x hoje
+                        </span>
+                      )}
+                      <span
+                        className="px-2 py-0.5 rounded font-bold"
+                        style={{
+                          backgroundColor: statusMeta.bg,
+                          color: statusMeta.color === '#f0a020' ? '#92400e' : statusMeta.color,
+                        }}
+                      >
+                        {statusMeta.label}
+                      </span>
+                    </div>
                   </div>
                 </div>
               );
@@ -278,7 +315,7 @@ export const CollaboratorProfileTab: React.FC<CollaboratorProfileTabProps> = ({
               Quadro de Funções, Prazos & Horários
             </h3>
             <p className="text-xs text-blue-100 mt-1">
-              Informe ou ajuste a hora de início e hora de término das atividades para registrar seu cumprimento. As alterações ficam salvas automaticamente.
+              Clique em Hora Inicial e Hora Final para registrar o horário atual das atividades. As alterações ficam salvas automaticamente.
             </p>
           </div>
 
@@ -302,8 +339,8 @@ export const CollaboratorProfileTab: React.FC<CollaboratorProfileTabProps> = ({
             <thead>
               <tr className="bg-slate-100 dark:bg-slate-750 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
                 <th className="py-2.5 px-3.5 font-bold min-w-[180px]">Função / Atividade</th>
-                <th className="py-2.5 px-2.5 font-bold min-w-[210px]">Hora Início</th>
-                <th className="py-2.5 px-2.5 font-bold min-w-[210px]">Hora Término</th>
+                <th className="py-2.5 px-2.5 font-bold min-w-[180px]">Hora Início</th>
+                <th className="py-2.5 px-2.5 font-bold min-w-[180px]">Hora Término</th>
                 <th className="py-2.5 px-2 font-bold w-20">Duração</th>
                 <th className="py-2.5 px-2.5 font-bold w-24">Frequência</th>
                 <th className="py-2.5 px-2.5 font-bold w-28">Prazo</th>
@@ -348,6 +385,8 @@ export const CollaboratorProfileTab: React.FC<CollaboratorProfileTabProps> = ({
                   const duration = calculateDuration(d.horaInicio, d.horaFim);
                   const isLate = isOverdue(d.p, d.s, d.f);
                   const activeNow = isCurrentlyActiveTime(d.horaInicio, d.horaFim);
+                  const isRepeatable = isRepeatableDemand(d);
+                  const todayExecCount = todayLogCounts.get(d.id) || 0;
 
                   return (
                     <tr
@@ -363,8 +402,27 @@ export const CollaboratorProfileTab: React.FC<CollaboratorProfileTabProps> = ({
                             <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping shrink-0" title="Em horário de execução" />
                           )}
                           <span className="leading-snug">{d.a}</span>
-                          {savedFeedbackId === d.id && (
-                            <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-300 font-bold bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700/60 px-1.5 py-0.5 rounded-full animate-pulse">
+                          {isRepeatable && (
+                            <span
+                              className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/60"
+                              title="Esta atividade permanece aberta após concluir para registrar várias execuções no mesmo dia"
+                            >
+                              <Repeat className="w-2.5 h-2.5 shrink-0" />
+                              <span>Várias/dia</span>
+                            </span>
+                          )}
+                          {isRepeatable && todayExecCount > 0 && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 tabular-nums">
+                              {todayExecCount}x hoje
+                            </span>
+                          )}
+                          {repeatSavedId === d.id && (
+                            <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-300 font-bold bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700/60 px-1.5 py-0.5 rounded animate-pulse">
+                              <Check className="w-2.5 h-2.5" /> Registrada! Pronta p/ próxima
+                            </span>
+                          )}
+                          {savedFeedbackId === d.id && repeatSavedId !== d.id && (
+                            <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-300 font-bold bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700/60 px-1.5 py-0.5 rounded animate-pulse">
                               <Check className="w-2.5 h-2.5" /> Registrado
                             </span>
                           )}
@@ -374,16 +432,12 @@ export const CollaboratorProfileTab: React.FC<CollaboratorProfileTabProps> = ({
                       {/* Hora Início */}
                       <td className="py-2 px-2.5">
                         <div className="flex items-center gap-1.5">
-                          <input
-                            type="time"
-                            value={d.horaInicio || '08:00'}
-                            onChange={(e) => {
-                              onUpdateDemand(d.id, { horaInicio: e.target.value });
-                              triggerSavedFeedback(d.id);
-                            }}
-                            className="w-24 text-xs font-mono font-bold px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs cursor-pointer hover:border-blue-400 transition-colors"
-                            title="Hora de Início registrada"
-                          />
+                          <span
+                            className="inline-flex items-center justify-center min-w-[60px] text-xs font-mono font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 tabular-nums select-none"
+                            title="Hora de Início registrada automaticamente"
+                          >
+                            {d.horaInicio || '08:00'}
+                          </span>
                           <button
                             type="button"
                             onClick={() => {
@@ -408,16 +462,12 @@ export const CollaboratorProfileTab: React.FC<CollaboratorProfileTabProps> = ({
                       {/* Hora Final */}
                       <td className="py-2 px-2.5">
                         <div className="flex items-center gap-1.5">
-                          <input
-                            type="time"
-                            value={d.horaFim || '12:00'}
-                            onChange={(e) => {
-                              onUpdateDemand(d.id, { horaFim: e.target.value });
-                              triggerSavedFeedback(d.id);
-                            }}
-                            className="w-24 text-xs font-mono font-bold px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs cursor-pointer hover:border-blue-400 transition-colors"
-                            title="Hora Final registrada"
-                          />
+                          <span
+                            className="inline-flex items-center justify-center min-w-[60px] text-xs font-mono font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 tabular-nums select-none"
+                            title="Hora Final registrada automaticamente"
+                          >
+                            {d.horaFim || '12:00'}
+                          </span>
                           <button
                             type="button"
                             onClick={() => {
@@ -452,7 +502,7 @@ export const CollaboratorProfileTab: React.FC<CollaboratorProfileTabProps> = ({
                             value={d.f}
                             onChange={(e) => {
                               const nextFreq = e.target.value;
-                              if (nextFreq === 'Diária') {
+                              if (isDailyFrequency(nextFreq)) {
                                 onUpdateDemand(d.id, { f: nextFreq, p: '' });
                               } else {
                                 onUpdateDemand(d.id, {
@@ -478,7 +528,7 @@ export const CollaboratorProfileTab: React.FC<CollaboratorProfileTabProps> = ({
 
                       {/* Prazo */}
                       <td className="py-2 px-2.5 tabular-nums whitespace-nowrap">
-                        {d.f === 'Diária' ? (
+                        {isDailyFrequency(d.f) ? (
                           <span
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200/70 dark:border-blue-800/50"
                             title="Função diária controlada apenas por hora inicial e final"
@@ -592,22 +642,33 @@ export const CollaboratorProfileTab: React.FC<CollaboratorProfileTabProps> = ({
                         </div>
                       </td>
 
-                      {/* Botão Concluído (Oculta atividade até às 07:00 do dia seguinte) */}
+                      {/* Botão Concluído (Oculta até às 07:00 do dia seguinte, ou registra e mantém aberta para atividades contínuas) */}
                       <td className="py-2 px-2.5 text-center whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => {
-                            onUpdateDemand(d.id, {
-                              s: 'conc' as StatusKey,
-                              concluidoEm: new Date().toISOString(),
-                              dataConclusao: d.dataConclusao || getTodayYYYYMMDD(),
-                            });
+                            if (onCompleteDemand) {
+                              onCompleteDemand(d.id);
+                            } else {
+                              onUpdateDemand(d.id, {
+                                s: 'conc' as StatusKey,
+                                concluidoEm: new Date().toISOString(),
+                                dataConclusao: d.dataConclusao || getTodayYYYYMMDD(),
+                              });
+                            }
+                            if (isRepeatable) {
+                              triggerRepeatFeedback(d.id);
+                            }
                           }}
-                          title="Marcar atividade como concluída (ela desaparecerá e voltará às 07:00 de amanhã)"
+                          title={
+                            isRepeatable
+                              ? 'Registrar esta prestação no histórico e manter a função aberta para a próxima'
+                              : 'Marcar atividade como concluída (ela desaparecerá e voltará às 07:00 de amanhã)'
+                          }
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs transition-all active:scale-95 cursor-pointer"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>Concluído</span>
+                          <span>{isRepeatable ? 'Registrar / Concluir' : 'Concluído'}</span>
                         </button>
                       </td>
 

@@ -1,6 +1,6 @@
 export type StatusKey = 'conc' | 'and' | 'nao' | 'atr';
 export type PriorityKey = 'urg' | 'alta' | 'med' | 'bai';
-export type Frequency = 'Diária' | 'Semanal' | 'Quinzenal' | 'Mensal' | 'Pontual';
+export type Frequency = 'Diária' | 'Várias vezes ao dia' | 'Semanal' | 'Quinzenal' | 'Mensal' | 'Pontual';
 
 export interface JornadaRecord {
   data: string; // YYYY-MM-DD
@@ -124,4 +124,4 @@ export const PRIORITY_META: Record<PriorityKey, { label: string; color: string; 
   bai: { label: 'Baixa', color: '#2e9e5b', bg: '#dcf1e4' },
 };
 
-export const FREQUENCIES: Frequency[] = ['Diária', 'Semanal', 'Quinzenal', 'Mensal', 'Pontual'];
+export const FREQUENCIES: Frequency[] = ['Diária', 'Várias vezes ao dia', 'Semanal', 'Quinzenal', 'Mensal', 'Pontual'];

@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { Plus, Trash2, RotateCcw, AlertOctagon, Download, Upload } from 'lucide-react';
 import { AppState, Collaborator, Demand, DashboardTexts, FREQUENCIES, STATUS_META, PRIORITY_META, StatusKey, PriorityKey } from '../types';
+import { isDailyFrequency } from '../utils';
 import { FIELD_LABELS } from '../data';
 import { exportToJSON } from '../utils';
 
@@ -286,7 +287,7 @@ export const DataEntryTab: React.FC<DataEntryTabProps> = ({
                         onChange={(e) => {
                           const nextFreq = e.target.value;
                           onUpdateDemand(idx, 'f', nextFreq);
-                          if (nextFreq === 'Diária') {
+                          if (isDailyFrequency(nextFreq)) {
                             onUpdateDemand(idx, 'p', '');
                           } else if (!dem.p) {
                             onUpdateDemand(idx, 'p', state.t.data || new Date().toISOString().split('T')[0]);
@@ -304,7 +305,7 @@ export const DataEntryTab: React.FC<DataEntryTabProps> = ({
 
                     {/* Prazo */}
                     <td className="py-2 px-3">
-                      {dem.f === 'Diária' ? (
+                      {isDailyFrequency(dem.f) ? (
                         <span className="inline-flex items-center px-2.5 py-1.5 rounded bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-[11px] font-semibold border border-blue-200/70 dark:border-blue-800/50 whitespace-nowrap">
                           Por horário
                         </span>
