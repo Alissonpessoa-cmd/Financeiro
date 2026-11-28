@@ -58,7 +58,7 @@ export interface CompletedActivityLog {
 
 export interface UserSession {
   name: string;
-  role: 'manager' | 'colab';
+  role: 'manager' | 'colab' | 'comodato';
   colabIndex?: number;
   colabId?: string;
 }

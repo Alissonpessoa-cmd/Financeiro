@@ -16,7 +16,7 @@ interface NavigationProps {
   completedLogsCount?: number;
   comodatosCount?: number;
   clientsCount?: number;
-  userRole?: 'manager' | 'colab';
+  userRole?: 'manager' | 'colab' | 'comodato';
   userColabIndex?: number;
 }
 
@@ -35,6 +35,27 @@ export const Navigation: React.FC<NavigationProps> = ({
   userRole = 'manager',
   userColabIndex,
 }) => {
+  // Dedicated Comodato-only users (Alecya / Paulo): lock access ONLY to Comodato tab
+  if (userRole === 'comodato') {
+    return (
+      <nav className="w-full px-4 sm:px-6 lg:px-8 pt-4 pb-2 flex items-center justify-between gap-3 no-print">
+        <div className="flex items-center gap-1.5 bg-slate-200/60 dark:bg-slate-800/80 p-1.5 rounded-2xl border border-slate-300/70 dark:border-slate-700 overflow-x-auto scrollbar-none max-w-full">
+          <button
+            type="button"
+            onClick={() => onChangeTab('comodato')}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0d3b73] text-white shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Package className="w-4 h-4 shrink-0" />
+            <span>Comodato</span>
+            <span className="text-[10px] px-1.5 py-0.2 rounded-full font-mono tabular-nums bg-white/20 text-white">
+              {comodatosCount}
+            </span>
+          </button>
+        </div>
+      </nav>
+    );
+  }
+
   // If user is a collaborator, lock access ONLY to their own routine, Comodato, and Cadastro de Clientes tab
   if (userRole === 'colab' && typeof userColabIndex === 'number') {
     const currentColab = collaborators[userColabIndex];

@@ -30,6 +30,7 @@ import {
 } from './types';
 import { loadState, saveState, getSeedData } from './data';
 import {
+  exportComodatosToCSV,
   exportToCSV,
   isDailyFrequency,
   isHiddenUntilNextReset,
@@ -147,13 +148,32 @@ export default function App() {
       const raw =
         localStorage.getItem('painel_fin_session') ||
         sessionStorage.getItem('painel_fin_session');
-      if (raw) return JSON.parse(raw);
+      if (raw) {
+        const parsed = JSON.parse(raw) as UserSession;
+        if (
+          parsed &&
+          parsed.role === 'comodato' &&
+          parsed.name?.trim().toLowerCase() === 'paulo'
+        ) {
+          return { name: 'Paulo', role: 'colab' };
+        }
+        return parsed;
+      }
       if (
         localStorage.getItem('painel_fin_logged_in') === 'true' ||
         sessionStorage.getItem('painel_fin_logged_in') === 'true'
       ) {
         const name = localStorage.getItem('painel_fin_user') || 'Alisson';
-        return { name, role: name === 'Alisson' ? 'manager' : 'colab' };
+        const lower = name.trim().toLowerCase();
+        return {
+          name,
+          role:
+            lower === 'alisson'
+              ? 'manager'
+              : lower === 'alecya'
+              ? 'comodato'
+              : 'colab',
+        };
       }
       return null;
     } catch {
@@ -1366,7 +1386,9 @@ export default function App() {
         collaborators={state.cs}
         onLoginSuccess={(newSession) => {
           setSession(newSession);
-          if (newSession.role === 'colab' && typeof newSession.colabIndex === 'number') {
+          if (newSession.role === 'comodato') {
+            setActiveTab('comodato');
+          } else if (newSession.role === 'colab' && typeof newSession.colabIndex === 'number') {
             setActiveColabProfileIndex(newSession.colabIndex);
             setActiveTab('colab');
           } else {
@@ -1378,28 +1400,38 @@ export default function App() {
   }
 
   const isManager = session.role === 'manager';
-  const roleLabel = isManager ? 'Gestor' : 'Colaborador';
+  const isComodatoOnly = session.role === 'comodato';
+  const roleLabel = isManager ? 'Gestor' : isComodatoOnly ? 'Comodatos' : 'Colaborador';
 
-  const resolvedSessionColabIndex = !isManager
-    ? (() => {
-        if (session.colabId) {
-          const byId = state.cs.findIndex((c) => c.id === session.colabId);
-          if (byId >= 0) return byId;
-        }
-        if (session.name) {
-          const target = session.name.trim().toLowerCase();
-          const byName = state.cs.findIndex((c) => c.n.trim().toLowerCase() === target);
-          if (byName >= 0) return byName;
-        }
-        return typeof session.colabIndex === 'number' && state.cs[session.colabIndex]
-          ? session.colabIndex
-          : 0;
-      })()
-    : undefined;
+  const resolvedSessionColabIndex =
+    !isManager && !isComodatoOnly
+      ? (() => {
+          if (session.colabId) {
+            const byId = state.cs.findIndex((c) => c.id === session.colabId);
+            if (byId >= 0) return byId;
+          }
+          if (session.name) {
+            const target = session.name.trim().toLowerCase();
+            const byName = state.cs.findIndex((c) => c.n.trim().toLowerCase() === target);
+            if (byName >= 0) return byName;
+            const byToken = state.cs.findIndex((c) =>
+              c.n.trim().toLowerCase().split(/\s+/).includes(target)
+            );
+            if (byToken >= 0) return byToken;
+          }
+          return typeof session.colabIndex === 'number' && state.cs[session.colabIndex]
+            ? session.colabIndex
+            : 0;
+        })()
+      : undefined;
 
-  // Strict role-based isolation: collaborators can ONLY see their own routine, Comodato, and Cadastro de Clientes
+  // Strict role-based isolation:
+  // - comodato-only users (Alecya, Paulo) can ONLY see Comodato
+  // - collaborators can ONLY see their own routine, Comodato, and Cadastro de Clientes
   const effectiveTab: NavTab = isManager
     ? activeTab
+    : isComodatoOnly
+    ? 'comodato'
     : activeTab === 'comodato'
     ? 'comodato'
     : activeTab === 'clientes'
@@ -1416,7 +1448,9 @@ export default function App() {
         texts={state.t}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode(!darkMode)}
-        onExportCSV={() => exportToCSV(state)}
+        onExportCSV={() =>
+          isComodatoOnly ? exportComodatosToCSV(state.comodatos || []) : exportToCSV(state)
+        }
         currentUser={`${session.name} (${roleLabel})`}
         onLogout={handleLogout}
         selectedDashDate={isManager ? selectedDashDate : null}
@@ -1429,7 +1463,11 @@ export default function App() {
         activeColabIndex={effectiveTab === 'colab' ? effectiveColabIndex : null}
         collaborators={state.cs}
         onChangeTab={(tab) => {
-          if (isManager || tab === 'colab' || tab === 'comodato' || tab === 'clientes') {
+          if (
+            isManager ||
+            (isComodatoOnly && tab === 'comodato') ||
+            (!isComodatoOnly && (tab === 'colab' || tab === 'comodato' || tab === 'clientes'))
+          ) {
             setActiveTab(tab);
           }
         }}
@@ -1453,7 +1491,7 @@ export default function App() {
         completedLogsCount={state.logs?.length || 0}
         comodatosCount={state.comodatos?.length || 0}
         clientsCount={state.clients?.length || 0}
-        userRole={isManager ? 'manager' : 'colab'}
+        userRole={session.role}
         userColabIndex={resolvedSessionColabIndex}
       />
 

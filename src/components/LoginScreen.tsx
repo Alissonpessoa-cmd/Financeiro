@@ -52,19 +52,42 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ collaborators, onLogin
       return;
     }
 
-    // 2. Check Collaborators (Name or ID/Matrícula + Standard password: Financeiro123)
-    const matchedIndex = collaborators.findIndex((c, idx) => {
+    // 2. Check Comodatos-only user (Alecya)
+    if (
+      cleanInputUser === 'alecya' &&
+      (cleanPass === 'Financeiro123' || cleanPass === 'Finaceiro123')
+    ) {
+      const session: UserSession = { name: 'Alecya', role: 'comodato' };
+      saveSession(session);
+      onLoginSuccess(session);
+      return;
+    }
+
+    // 3. Check Collaborators (Name, name token, or ID/Matrícula + Standard password: Financeiro123)
+    const exactMatchIndex = collaborators.findIndex((c, idx) => {
       const normC = normalize(c.n);
       const normId = normalize(c.id || '');
       const matIndex = String(idx + 1);
       return (
         normC === cleanInputUser ||
-        normC.startsWith(cleanInputUser) ||
-        cleanInputUser.includes(normC) ||
         (normId && normId === cleanInputUser) ||
         cleanInputUser === matIndex
       );
     });
+
+    const matchedIndex =
+      exactMatchIndex !== -1
+        ? exactMatchIndex
+        : collaborators.findIndex((c) => {
+            if (!cleanInputUser) return false;
+            const normC = normalize(c.n);
+            const tokens = normC.split(/\s+/).filter(Boolean);
+            return (
+              normC.startsWith(cleanInputUser) ||
+              tokens.includes(cleanInputUser) ||
+              cleanInputUser.includes(normC)
+            );
+          });
 
     if (
       matchedIndex !== -1 &&
@@ -124,7 +147,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ collaborators, onLogin
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Seu nome (ex: Alisson, João Paulo...)"
+                  placeholder="Seu nome (ex: Alisson, João Paulo, Alecya, Paulo...)"
                   className="w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1e6fc4]"
                   autoFocus
                 />
