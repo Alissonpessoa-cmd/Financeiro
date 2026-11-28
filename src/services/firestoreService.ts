@@ -759,19 +759,39 @@ export async function deleteCollaboratorAndShiftDemandsFS(
 ): Promise<void> {
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
   const safeDeletedId = sanitizeId(deletedColabId, 'colab');
-  ops.push((batch) => batch.delete(doc(db, 'collaborators', safeDeletedId)));
+
+  let existingColabIds = new Set<string>();
+  let existingDemandIds = new Set<string>();
+  try {
+    const [colabSnap, demandSnap] = await Promise.all([
+      getDocs(collection(db, 'collaborators')),
+      getDocs(collection(db, 'demands')),
+    ]);
+    existingColabIds = new Set(colabSnap.docs.map((d) => d.id));
+    existingDemandIds = new Set(demandSnap.docs.map((d) => d.id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `collaborators/${safeDeletedId}`);
+  }
+
+  if (existingColabIds.has(safeDeletedId)) {
+    ops.push((batch) => batch.delete(doc(db, 'collaborators', safeDeletedId)));
+  }
 
   remainingColabs.forEach((c, idx) => {
-    ops.push((batch) =>
-      batch.update(doc(db, 'collaborators', sanitizeId(c.id, 'colab')), {
-        order: idx,
-        updatedAt: serverTimestamp(),
-      })
-    );
+    const cId = sanitizeId(c.id, 'colab');
+    if (existingColabIds.has(cId)) {
+      ops.push((batch) =>
+        batch.update(doc(db, 'collaborators', cId), {
+          order: idx,
+          updatedAt: serverTimestamp(),
+        })
+      );
+    }
   });
 
   allDemands.forEach((d) => {
     const demId = sanitizeId(d.id, 'dem');
+    if (!existingDemandIds.has(demId)) return;
     if (d.c === deletedIndex) {
       ops.push((batch) => batch.delete(doc(db, 'demands', demId)));
     } else if (d.c > deletedIndex) {
@@ -864,15 +884,49 @@ export async function syncColabDemandsBatchFS(
   memberUids: string[]
 ): Promise<void> {
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  const safeOwner = sanitizeId(ownerUid, 'usr');
+
+  let existingDemandIds = new Set<string>();
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'demands'), where('ownerUid', '==', safeOwner))
+    );
+    existingDemandIds = new Set(snap.docs.map((d) => d.id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'demands');
+  }
 
   removedDemandIds.forEach((id) => {
-    ops.push((batch) => batch.delete(doc(db, 'demands', sanitizeId(id, 'dem'))));
+    const safeId = sanitizeId(id, 'dem');
+    if (existingDemandIds.has(safeId)) {
+      ops.push((batch) => batch.delete(doc(db, 'demands', safeId)));
+    }
   });
 
   nextDemandsForColab.forEach((d) => {
     const safeId = sanitizeId(d.id, 'dem');
     const payload = buildDemandCreatePayload({ ...d, c: colabIndex }, ownerUid, memberUids);
-    ops.push((batch) => batch.set(doc(db, 'demands', safeId), payload));
+    const ref = doc(db, 'demands', safeId);
+    if (existingDemandIds.has(safeId)) {
+      ops.push((batch) =>
+        batch.update(ref, {
+          c: payload.c,
+          a: payload.a,
+          f: payload.f,
+          p: payload.p,
+          s: payload.s,
+          pr: payload.pr,
+          horaInicio: payload.horaInicio,
+          horaFim: payload.horaFim,
+          obs: payload.obs,
+          concluidoEm: payload.concluidoEm,
+          dataConclusao: payload.dataConclusao,
+          updatedAt: serverTimestamp(),
+        })
+      );
+    } else {
+      ops.push((batch) => batch.set(ref, payload));
+    }
   });
 
   await commitBatchChunked(ops, 'demands');
@@ -998,11 +1052,22 @@ export async function importClientsBatchFS(
   ownerUid: string,
   memberUids: string[]
 ): Promise<void> {
+  const safeOwner = sanitizeId(ownerUid, 'usr');
+  let existingClientIds = new Set<string>();
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'clients'), where('ownerUid', '==', safeOwner))
+    );
+    existingClientIds = new Set(snap.docs.map((d) => d.id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clients');
+  }
+
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = upserts.map(
     ({ record, isEdit }) => {
       const payload = buildClientCreatePayload(record, ownerUid, memberUids);
       const ref = doc(db, 'clients', payload.id);
-      if (isEdit) {
+      if (isEdit || existingClientIds.has(payload.id)) {
         return (batch) =>
           batch.update(ref, {
             nb: payload.nb,
@@ -1040,24 +1105,46 @@ export async function replaceWorkspaceStateFS(
   includeOperationalLists = true
 ): Promise<void> {
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  const safeOwner = sanitizeId(ownerUid, 'usr');
 
-  // Delete existing collaborators, demands, logs (and optionally comodatos, clients)
-  currentState.cs.forEach((c) => {
-    ops.push((batch) => batch.delete(doc(db, 'collaborators', sanitizeId(c.id, 'colab'))));
-  });
-  currentState.ds.forEach((d) => {
-    ops.push((batch) => batch.delete(doc(db, 'demands', sanitizeId(d.id, 'dem'))));
-  });
-  (currentState.logs || []).forEach((l) => {
-    ops.push((batch) => batch.delete(doc(db, 'completedLogs', sanitizeId(l.id, 'log'))));
-  });
+  const colsToClear = ['collaborators', 'demands', 'completedLogs'];
   if (includeOperationalLists) {
-    (currentState.comodatos || []).forEach((c) => {
-      ops.push((batch) => batch.delete(doc(db, 'comodatos', sanitizeId(c.id, 'com'))));
+    colsToClear.push('comodatos', 'clients');
+  }
+
+  const existingIdsByCol: Record<string, Set<string>> = {};
+  try {
+    const snaps = await Promise.all(
+      colsToClear.map((colName) =>
+        getDocs(query(collection(db, colName), where('ownerUid', '==', safeOwner)))
+      )
+    );
+    colsToClear.forEach((colName, idx) => {
+      const ids = new Set<string>(snaps[idx].docs.map((d) => d.id));
+      existingIdsByCol[colName] = ids;
+      ids.forEach((id) => {
+        ops.push((batch) => batch.delete(doc(db, colName, id)));
+      });
     });
-    (currentState.clients || []).forEach((c) => {
-      ops.push((batch) => batch.delete(doc(db, 'clients', sanitizeId(c.id, 'cli'))));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'settings/dashboard');
+  }
+
+  // Also ensure any local-only IDs aren't missed if they exist
+  const collectExtraDelete = (colName: string, ids: string[]) => {
+    const known = existingIdsByCol[colName] || new Set<string>();
+    ids.forEach((id) => {
+      if (!known.has(id)) {
+        ops.push((batch) => batch.delete(doc(db, colName, id)));
+      }
     });
+  };
+  collectExtraDelete('collaborators', currentState.cs.map((c) => sanitizeId(c.id, 'colab')));
+  collectExtraDelete('demands', currentState.ds.map((d) => sanitizeId(d.id, 'dem')));
+  collectExtraDelete('completedLogs', (currentState.logs || []).map((l) => sanitizeId(l.id, 'log')));
+  if (includeOperationalLists) {
+    collectExtraDelete('comodatos', (currentState.comodatos || []).map((c) => sanitizeId(c.id, 'com')));
+    collectExtraDelete('clients', (currentState.clients || []).map((c) => sanitizeId(c.id, 'cli')));
   }
 
   // Upsert settings without overwriting immutable createdAt on existing doc
@@ -1081,7 +1168,7 @@ export async function replaceWorkspaceStateFS(
     ops.push((batch) =>
       batch.set(settingsRef, {
         ...buildSettingsFields(newState.t),
-        ownerUid: sanitizeId(ownerUid, 'usr'),
+        ownerUid: safeOwner,
         memberUids: sanitizeMemberUids(memberUids, ownerUid),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1123,25 +1210,67 @@ export async function resetExpiredDemandsFS(
   memberUids: string[]
 ): Promise<void> {
   const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  const safeOwner = sanitizeId(ownerUid, 'usr');
+
+  let existingLogIds = new Set<string>();
+  let existingDemandIds = new Set<string>();
+  try {
+    const [logsSnap, demandsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'completedLogs'), where('ownerUid', '==', safeOwner))),
+      getDocs(query(collection(db, 'demands'), where('ownerUid', '==', safeOwner))),
+    ]);
+    existingLogIds = new Set(logsSnap.docs.map((d) => d.id));
+    existingDemandIds = new Set(demandsSnap.docs.map((d) => d.id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'demands');
+  }
 
   newLogs.forEach((log) => {
     const payload = buildCompletedLogCreatePayload(log, ownerUid, memberUids);
-    ops.push((batch) => batch.set(doc(db, 'completedLogs', payload.id), payload));
+    const ref = doc(db, 'completedLogs', payload.id);
+    if (existingLogIds.has(payload.id)) {
+      ops.push((batch) =>
+        batch.update(ref, {
+          demandId: payload.demandId,
+          colabIndex: payload.colabIndex,
+          colabName: payload.colabName,
+          colabColor: payload.colabColor,
+          atividade: payload.atividade,
+          frequencia: payload.frequencia,
+          prioridade: payload.prioridade,
+          horaInicio: payload.horaInicio,
+          horaFim: payload.horaFim,
+          duracao: payload.duracao,
+          duracaoMinutos: payload.duracaoMinutos,
+          dataConclusao: payload.dataConclusao,
+          concluidoEm: payload.concluidoEm,
+          obs: payload.obs,
+          updatedAt: serverTimestamp(),
+        })
+      );
+    } else {
+      ops.push((batch) => batch.set(ref, payload));
+    }
   });
 
   expiredDemands.forEach((d) => {
-    ops.push((batch) =>
-      batch.update(doc(db, 'demands', sanitizeId(d.id, 'dem')), {
-        s: 'nao',
-        obs: '',
-        concluidoEm: '',
-        dataConclusao: '',
-        updatedAt: serverTimestamp(),
-      })
-    );
+    const safeId = sanitizeId(d.id, 'dem');
+    if (existingDemandIds.has(safeId)) {
+      ops.push((batch) =>
+        batch.update(doc(db, 'demands', safeId), {
+          s: 'nao',
+          obs: '',
+          concluidoEm: '',
+          dataConclusao: '',
+          updatedAt: serverTimestamp(),
+        })
+      );
+    }
   });
 
-  await commitBatchChunked(ops, 'demands');
+  if (ops.length > 0) {
+    await commitBatchChunked(ops, 'demands');
+  }
 }
 
 async function propagateMemberUidsAcrossWorkspace(nextMemberUids: string[]): Promise<void> {

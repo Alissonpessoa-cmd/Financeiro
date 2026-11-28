@@ -290,7 +290,7 @@ service cloud.firestore {
         existing().ownerUid == 'painel-fin-v1' &&
         hasImmutableBase() &&
         incoming().diff(existing()).affectedKeys().hasOnly(['titulo', 'setor', 'slogan', 'data', 'f1t', 'f1', 'f2t', 'f2', 'f3t', 'f3', 'f4', 'memberUids', 'updatedAt']);
-      allow delete: if isValidId(settingId) && existing().ownerUid == 'painel-fin-v1';
+      allow delete: if isValidId(settingId) && (resource == null || existing().ownerUid == 'painel-fin-v1');
     }
 
     // Collaborators
@@ -308,7 +308,7 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['n', 'd', 'c', 'order', 'jornadaStatus', 'jornadaInicio', 'jornadaFim', 'jornadaData', 'memberUids', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['jornadaStatus', 'jornadaInicio', 'jornadaFim', 'jornadaData', 'updatedAt'])
         );
-      allow delete: if isValidId(collabId) && existing().ownerUid == 'painel-fin-v1';
+      allow delete: if isValidId(collabId) && (resource == null || existing().ownerUid == 'painel-fin-v1');
     }
 
     // Demands
@@ -326,7 +326,7 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['c', 'a', 'f', 'p', 's', 'pr', 'horaInicio', 'horaFim', 'obs', 'concluidoEm', 'dataConclusao', 'memberUids', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['s', 'horaInicio', 'horaFim', 'obs', 'concluidoEm', 'dataConclusao', 'updatedAt'])
         );
-      allow delete: if isValidId(demandId) && existing().ownerUid == 'painel-fin-v1';
+      allow delete: if isValidId(demandId) && (resource == null || existing().ownerUid == 'painel-fin-v1');
     }
 
     // Completed Activity Logs
@@ -342,7 +342,7 @@ service cloud.firestore {
         existing().ownerUid == 'painel-fin-v1' &&
         hasImmutableBase() && incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly(['demandId', 'colabIndex', 'colabName', 'colabColor', 'atividade', 'frequencia', 'prioridade', 'horaInicio', 'horaFim', 'duracao', 'duracaoMinutos', 'dataConclusao', 'concluidoEm', 'obs', 'memberUids', 'updatedAt']);
-      allow delete: if isValidId(logId) && existing().ownerUid == 'painel-fin-v1';
+      allow delete: if isValidId(logId) && (resource == null || existing().ownerUid == 'painel-fin-v1');
     }
 
     // Comodatos
@@ -358,7 +358,7 @@ service cloud.firestore {
         existing().ownerUid == 'painel-fin-v1' &&
         hasImmutableBase() && incoming().id == existing().id && incoming().criadoEm == existing().criadoEm &&
         incoming().diff(existing()).affectedKeys().hasOnly(['tipoOperacao', 'mapa', 'motorista', 'placa', 'observacao', 'data', 'nb', 'cliente', 'quantidade', 'tipoEquipamento', 'memberUids', 'updatedAt']);
-      allow delete: if isValidId(comodatoId) && existing().ownerUid == 'painel-fin-v1';
+      allow delete: if isValidId(comodatoId) && (resource == null || existing().ownerUid == 'painel-fin-v1');
     }
 
     // Clients (NB / Descrição)
@@ -374,7 +374,7 @@ service cloud.firestore {
         existing().ownerUid == 'painel-fin-v1' &&
         hasImmutableBase() && incoming().id == existing().id && incoming().criadoEm == existing().criadoEm &&
         incoming().diff(existing()).affectedKeys().hasOnly(['nb', 'descricao', 'memberUids', 'updatedAt']);
-      allow delete: if isValidId(clientId) && existing().ownerUid == 'painel-fin-v1';
+      allow delete: if isValidId(clientId) && (resource == null || existing().ownerUid == 'painel-fin-v1');
     }
   }
 }

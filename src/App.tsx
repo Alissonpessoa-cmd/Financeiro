@@ -184,6 +184,7 @@ export default function App() {
   const colabDebounceRef = useRef<Record<string, number>>({});
   const demandDebounceRef = useRef<Record<string, number>>({});
   const obsDebounceRef = useRef<Record<string, number>>({});
+  const hasDemandsHydratedRef = useRef(false);
 
   // Dark mode
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -246,6 +247,7 @@ export default function App() {
             });
           },
           onDemands: (ds) => {
+            hasDemandsHydratedRef.current = true;
             setState((prev) => {
               const prevById = new Map(prev.ds.map((d) => [d.id, d]));
               const mergedDs = ds.map((remote) => {
@@ -306,6 +308,7 @@ export default function App() {
   // Automatic daily reset at 07:00 AM synced to Firestore
   useEffect(() => {
     const checkDailyReset = () => {
+      if (!hasDemandsHydratedRef.current) return;
       const now = new Date();
       const prev = stateRef.current;
       const expiredDemands = prev.ds.filter(
@@ -529,7 +532,7 @@ export default function App() {
   // Collaborator management
   const handleAddCollaborator = () => {
     const newColab: Collaborator = {
-      id: sanitizeId(`colab-${Date.now()}`, 'colab'),
+      id: sanitizeId(`colab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, 'colab'),
       n: 'Novo colaborador',
       d: 'Atividades e responsabilidades',
       c: '#1e7fd8',
@@ -641,7 +644,7 @@ export default function App() {
       return;
     }
     const newDemand: Demand = {
-      id: sanitizeId(`dem-${Date.now()}`, 'dem'),
+      id: sanitizeId(`dem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, 'dem'),
       c: 0,
       a: 'Nova demanda',
       f: 'Diária',
@@ -946,7 +949,7 @@ export default function App() {
       } else {
         const newD: Demand = {
           ...demandData,
-          id: sanitizeId(`dem-${Date.now()}`, 'dem'),
+          id: sanitizeId(`dem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, 'dem'),
           obs: demandData.obs || '',
           concluidoEm: demandData.concluidoEm || '',
           dataConclusao: demandData.s === 'conc' ? getTodayYYYYMMDD() : '',
@@ -1086,7 +1089,7 @@ export default function App() {
       } else {
         const newColab: Collaborator = {
           ...data,
-          id: sanitizeId(`colab-${Date.now()}`, 'colab'),
+          id: sanitizeId(`colab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, 'colab'),
           jornadaStatus: data.jornadaStatus || 'nao_iniciada',
           jornadaInicio: data.jornadaInicio || '',
           jornadaFim: data.jornadaFim || '',
@@ -1123,7 +1126,7 @@ export default function App() {
           }
 
           return {
-            id: sanitizeId(`dem-${Date.now()}-${idx}`, 'dem'),
+            id: sanitizeId(`dem-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`, 'dem'),
             c: targetColabIndex,
             a: fn.a,
             f: freq,
