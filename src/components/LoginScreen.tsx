@@ -21,6 +21,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ collaborators, onLogin
       .trim()
       .toLowerCase();
 
+  const saveSession = (session: UserSession) => {
+    const json = JSON.stringify(session);
+    if (rememberMe) {
+      localStorage.setItem('painel_fin_logged_in', 'true');
+      localStorage.setItem('painel_fin_session', json);
+      localStorage.setItem('painel_fin_user', session.name);
+    } else {
+      sessionStorage.setItem('painel_fin_logged_in', 'true');
+      sessionStorage.setItem('painel_fin_session', json);
+      sessionStorage.setItem('painel_fin_user', session.name);
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -39,10 +52,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ collaborators, onLogin
       return;
     }
 
-    // 2. Check Collaborators (Standard password: Financeiro123)
-    const matchedIndex = collaborators.findIndex((c) => {
+    // 2. Check Collaborators (Name or ID/Matrícula + Standard password: Financeiro123)
+    const matchedIndex = collaborators.findIndex((c, idx) => {
       const normC = normalize(c.n);
-      return normC === cleanInputUser || normC.startsWith(cleanInputUser) || cleanInputUser.includes(normC);
+      const normId = normalize(c.id || '');
+      const matIndex = String(idx + 1);
+      return (
+        normC === cleanInputUser ||
+        normC.startsWith(cleanInputUser) ||
+        cleanInputUser.includes(normC) ||
+        (normId && normId === cleanInputUser) ||
+        cleanInputUser === matIndex
+      );
     });
 
     if (
@@ -61,19 +82,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ collaborators, onLogin
     }
 
     setError('Usuário ou senha incorretos. A senha padrão para colaboradores é: Financeiro123');
-  };
-
-  const saveSession = (session: UserSession) => {
-    const json = JSON.stringify(session);
-    if (rememberMe) {
-      localStorage.setItem('painel_fin_logged_in', 'true');
-      localStorage.setItem('painel_fin_session', json);
-      localStorage.setItem('painel_fin_user', session.name);
-    } else {
-      sessionStorage.setItem('painel_fin_logged_in', 'true');
-      sessionStorage.setItem('painel_fin_session', json);
-      sessionStorage.setItem('painel_fin_user', session.name);
-    }
   };
 
   return (
@@ -106,7 +114,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ collaborators, onLogin
             {/* Username */}
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                Usuário (Gestor ou Colaborador)
+                Usuário / Matrícula (Gestor ou Colaborador)
               </label>
               <div className="relative">
                 <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -174,7 +182,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ collaborators, onLogin
           {/* Secure badge */}
           <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-center gap-2 text-slate-400 text-[11px] font-medium">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Sistema Seguro · Acesso dos Colaboradores & Gestão</span>
+            <span>Sistema Seguro · Acesso dos Colaboradores &amp; Gestão</span>
           </div>
         </div>
       </div>

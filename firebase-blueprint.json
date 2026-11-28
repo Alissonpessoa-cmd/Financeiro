@@ -1,0 +1,285 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Public profile and non-PII session metadata for authenticated workspace users.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Authentication UID."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Display name shown in workspace header."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["manager", "colab"],
+          "description": "Workspace role."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Isolated PII document for authenticated users.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Trusted administrator grant document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["manager"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "role", "createdAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Authorized team collaborator UID membership managed by Admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["manager", "colab"]
+        },
+        "addedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "label", "role", "addedByUid", "createdAt"]
+    },
+    "DashboardSettings": {
+      "title": "DashboardSettings",
+      "description": "Global dashboard headers, texts, and workspace member list.",
+      "type": "object",
+      "properties": {
+        "titulo": { "type": "string", "maxLength": 120 },
+        "setor": { "type": "string", "maxLength": 120 },
+        "slogan": { "type": "string", "maxLength": 300 },
+        "data": { "type": "string", "maxLength": 20 },
+        "f1t": { "type": "string", "maxLength": 120 },
+        "f1": { "type": "string", "maxLength": 300 },
+        "f2t": { "type": "string", "maxLength": 120 },
+        "f2": { "type": "string", "maxLength": 300 },
+        "f3t": { "type": "string", "maxLength": 120 },
+        "f3": { "type": "string", "maxLength": 300 },
+        "f4": { "type": "string", "maxLength": 300 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array", "description": "Bounded list of authorized workspace member UIDs (max 25)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titulo", "setor", "slogan", "data", "f1t", "f1", "f2t", "f2", "f3t", "f3", "f4", "ownerUid", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Collaborator": {
+      "title": "Collaborator",
+      "description": "Financial sector collaborator profile and daily shift state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "n": { "type": "string", "maxLength": 120 },
+        "d": { "type": "string", "maxLength": 500 },
+        "c": { "type": "string", "maxLength": 20 },
+        "order": { "type": "number" },
+        "jornadaStatus": { "type": "string", "enum": ["nao_iniciada", "em_andamento", "finalizada"] },
+        "jornadaInicio": { "type": "string", "maxLength": 16 },
+        "jornadaFim": { "type": "string", "maxLength": 16 },
+        "jornadaData": { "type": "string", "maxLength": 20 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array", "description": "Bounded list of authorized workspace member UIDs (max 25)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "n", "d", "c", "order", "jornadaStatus", "jornadaInicio", "jornadaFim", "jornadaData", "ownerUid", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Demand": {
+      "title": "Demand",
+      "description": "Routine demand / activity assigned to a collaborator.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "c": { "type": "number" },
+        "a": { "type": "string", "maxLength": 300 },
+        "f": { "type": "string", "maxLength": 40 },
+        "p": { "type": "string", "maxLength": 20 },
+        "s": { "type": "string", "enum": ["conc", "and", "nao", "atr"] },
+        "pr": { "type": "string", "enum": ["urg", "alta", "med", "bai"] },
+        "horaInicio": { "type": "string", "maxLength": 16 },
+        "horaFim": { "type": "string", "maxLength": 16 },
+        "obs": { "type": "string", "maxLength": 500 },
+        "concluidoEm": { "type": "string", "maxLength": 40 },
+        "dataConclusao": { "type": "string", "maxLength": 20 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array", "description": "Bounded list of authorized workspace member UIDs (max 25)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "c", "a", "f", "p", "s", "pr", "horaInicio", "horaFim", "obs", "concluidoEm", "dataConclusao", "ownerUid", "memberUids", "createdAt", "updatedAt"]
+    },
+    "CompletedActivityLog": {
+      "title": "CompletedActivityLog",
+      "description": "Historical completion log for executed demands.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "demandId": { "type": "string", "maxLength": 128 },
+        "colabIndex": { "type": "number" },
+        "colabName": { "type": "string", "maxLength": 120 },
+        "colabColor": { "type": "string", "maxLength": 20 },
+        "atividade": { "type": "string", "maxLength": 300 },
+        "frequencia": { "type": "string", "maxLength": 40 },
+        "prioridade": { "type": "string", "enum": ["urg", "alta", "med", "bai"] },
+        "horaInicio": { "type": "string", "maxLength": 16 },
+        "horaFim": { "type": "string", "maxLength": 16 },
+        "duracao": { "type": "string", "maxLength": 30 },
+        "duracaoMinutos": { "type": "number" },
+        "dataConclusao": { "type": "string", "maxLength": 20 },
+        "concluidoEm": { "type": "string", "maxLength": 40 },
+        "obs": { "type": "string", "maxLength": 500 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array", "description": "Bounded list of authorized workspace member UIDs (max 25)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "demandId", "colabIndex", "colabName", "colabColor", "atividade", "frequencia", "prioridade", "horaInicio", "horaFim", "duracao", "duracaoMinutos", "dataConclusao", "concluidoEm", "obs", "ownerUid", "memberUids", "createdAt", "updatedAt"]
+    },
+    "ComodatoRecord": {
+      "title": "ComodatoRecord",
+      "description": "Asset loan, sale, or collection movement tied to a route map and customer NB.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tipoOperacao": { "type": "string", "enum": ["Empréstimo", "Venda", "Recolha"] },
+        "mapa": { "type": "string", "maxLength": 80 },
+        "motorista": { "type": "string", "maxLength": 120 },
+        "placa": { "type": "string", "maxLength": 20 },
+        "observacao": { "type": "string", "maxLength": 500 },
+        "data": { "type": "string", "maxLength": 20 },
+        "nb": { "type": "string", "maxLength": 60 },
+        "cliente": { "type": "string", "maxLength": 200 },
+        "quantidade": { "type": "number" },
+        "tipoEquipamento": { "type": "string", "maxLength": 80 },
+        "criadoEm": { "type": "string", "maxLength": 40 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array", "description": "Bounded list of authorized workspace member UIDs (max 25)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tipoOperacao", "mapa", "motorista", "placa", "observacao", "data", "nb", "cliente", "quantidade", "tipoEquipamento", "criadoEm", "ownerUid", "memberUids", "createdAt", "updatedAt"]
+    },
+    "ClientRecord": {
+      "title": "ClientRecord",
+      "description": "Registered customer mapping NB code to customer description.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nb": { "type": "string", "maxLength": 60 },
+        "descricao": { "type": "string", "maxLength": 200 },
+        "criadoEm": { "type": "string", "maxLength": 40 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array", "description": "Bounded list of authorized workspace member UIDs (max 25)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nb", "descricao", "criadoEm", "ownerUid", "memberUids", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Authenticated user public workspace profile."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Private PII subcollection containing email."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Trusted manager role records."
+    },
+    "/teamMembers/{userId}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Authorized team collaborator UIDs managed by Admin."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/DashboardSettings" },
+      "description": "Dashboard headings, texts, and workspace configuration."
+    },
+    "/collaborators/{collabId}": {
+      "schema": { "$ref": "#/entities/Collaborator" },
+      "description": "Financial sector collaborators and shift status."
+    },
+    "/demands/{demandId}": {
+      "schema": { "$ref": "#/entities/Demand" },
+      "description": "Collaborator activities, schedule windows, and statuses."
+    },
+    "/completedLogs/{logId}": {
+      "schema": { "$ref": "#/entities/CompletedActivityLog" },
+      "description": "Completed demand history logs."
+    },
+    "/comodatos/{comodatoId}": {
+      "schema": { "$ref": "#/entities/ComodatoRecord" },
+      "description": "Comodato, sale, and collection entries."
+    },
+    "/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/ClientRecord" },
+      "description": "Client NB and description directory."
+    }
+  }
+}

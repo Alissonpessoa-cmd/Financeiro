@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Plus, Trash2, RotateCcw, AlertOctagon, Download, Upload, Check } from 'lucide-react';
+import { Plus, Trash2, RotateCcw, AlertOctagon, Download, Upload } from 'lucide-react';
 import { AppState, Collaborator, Demand, DashboardTexts, FREQUENCIES, STATUS_META, PRIORITY_META, StatusKey, PriorityKey } from '../types';
 import { FIELD_LABELS } from '../data';
 import { exportToJSON } from '../utils';

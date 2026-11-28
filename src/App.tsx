@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Calendar, X } from 'lucide-react';
 import { Header } from './components/Header';
-import { Navigation } from './components/Navigation';
+import { Navigation, NavTab } from './components/Navigation';
 import { KpiCards } from './components/KpiCards';
 import { CollaboratorPerformance } from './components/CollaboratorPerformance';
 import { DemandsTable } from './components/DemandsTable';
@@ -16,16 +16,64 @@ import { CollaboratorProfileTab } from './components/CollaboratorProfileTab';
 import { CompletedActivitiesTab } from './components/CompletedActivitiesTab';
 import { ComodatoTab } from './components/ComodatoTab';
 import { ClientsTab } from './components/ClientsTab';
-import { NavTab } from './components/Navigation';
-import { AppState, ClientRecord, Collaborator, ComodatoRecord, CompletedActivityLog, Demand, DashboardTexts, PriorityKey, StatusKey, UserSession } from './types';
+import {
+  AppState,
+  ClientRecord,
+  Collaborator,
+  ComodatoRecord,
+  CompletedActivityLog,
+  Demand,
+  DashboardTexts,
+  PriorityKey,
+  StatusKey,
+  UserSession,
+} from './types';
 import { loadState, saveState, getSeedData } from './data';
-import { exportToCSV, isHiddenUntilNextReset, getTodayYYYYMMDD, calculateDuration, calculateDurationMinutes, formatDate } from './utils';
+import {
+  exportToCSV,
+  isHiddenUntilNextReset,
+  getTodayYYYYMMDD,
+  calculateDuration,
+  calculateDurationMinutes,
+  formatDate,
+} from './utils';
+import {
+  clearAllClientsFS,
+  clearAllComodatosFS,
+  clearAllCompletedLogsFS,
+  createCollaboratorFS,
+  createDemandFS,
+  deleteClientFS,
+  deleteCollaboratorAndShiftDemandsFS,
+  deleteComodatoFS,
+  deleteCompletedLogFS,
+  deleteDemandFS,
+  ensureWorkspaceInitialized,
+  importClientsBatchFS,
+  replaceWorkspaceStateFS,
+  resetExpiredDemandsFS,
+  sanitizeId,
+  saveDashboardTextsFS,
+  subscribeWorkspaceData,
+  syncColabDemandsBatchFS,
+  updateCollaboratorFS,
+  updateDemandFS,
+  upsertClientFS,
+  upsertComodatoFS,
+  upsertCompletedLogFS,
+} from './services/firestoreService';
+
+const WORKSPACE_OWNER_ID = 'painel-fin-v1';
 
 function syncDemandToLogs(
   prevLogs: CompletedActivityLog[] | undefined,
   demand: Demand,
   collaborators: Collaborator[]
-): CompletedActivityLog[] {
+): {
+  logs: CompletedActivityLog[];
+  upsertedLog: CompletedActivityLog | null;
+  removedLogId: string | null;
+} {
   const logs = [...(prevLogs || [])];
   const today = getTodayYYYYMMDD();
   const dateStr =
@@ -35,7 +83,8 @@ function syncDemandToLogs(
   const matchIdx = logs.findIndex(
     (l) =>
       l.demandId === demand.id &&
-      (isHiddenUntilNextReset(l.concluidoEm) || (!l.concluidoEm && l.dataConclusao === dateStr))
+      (isHiddenUntilNextReset(l.concluidoEm) ||
+        (!l.concluidoEm && l.dataConclusao === dateStr))
   );
 
   if (demand.s === 'conc') {
@@ -45,7 +94,7 @@ function syncDemandToLogs(
     const existing = matchIdx >= 0 ? logs[matchIdx] : undefined;
 
     const entry: CompletedActivityLog = {
-      id: existing?.id || `log-${demand.id}-${Date.now()}`,
+      id: existing?.id || sanitizeId(`log-${demand.id}-${Date.now()}`, 'log'),
       demandId: demand.id,
       colabIndex: demand.c,
       colabName: colab?.n || existing?.colabName || 'Colaborador',
@@ -58,7 +107,8 @@ function syncDemandToLogs(
       duracao: calculateDuration(hInicio, hFim),
       duracaoMinutos: calculateDurationMinutes(hInicio, hFim),
       dataConclusao: dateStr,
-      concluidoEm: demand.concluidoEm || existing?.concluidoEm || new Date().toISOString(),
+      concluidoEm:
+        demand.concluidoEm || existing?.concluidoEm || new Date().toISOString(),
       obs: demand.obs || '',
     };
 
@@ -67,13 +117,13 @@ function syncDemandToLogs(
     } else {
       logs.unshift(entry);
     }
-    return logs;
+    return { logs, upsertedLog: entry, removedLogId: null };
   } else {
-    // Status changed away from 'conc' in the current cycle: remove current-cycle log if present
+    const removedLogId = matchIdx >= 0 ? logs[matchIdx].id : null;
     if (matchIdx >= 0) {
       logs.splice(matchIdx, 1);
     }
-    return logs;
+    return { logs, upsertedLog: null, removedLogId };
   }
 }
 
@@ -97,7 +147,14 @@ export default function App() {
     }
   });
 
+  const [asyncError, setAsyncError] = useState<Error | null>(null);
+  const [workspaceOwnerUid, setWorkspaceOwnerUid] = useState<string>(WORKSPACE_OWNER_ID);
+  const [memberUids, setMemberUids] = useState<string[]>([WORKSPACE_OWNER_ID]);
+
   const [state, setState] = useState<AppState>(() => loadState());
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
   const [activeTab, setActiveTab] = useState<NavTab>('dash');
   const [activeColabProfileIndex, setActiveColabProfileIndex] = useState<number>(0);
   const [statusFilter, setStatusFilter] = useState<StatusKey | 'all'>('all');
@@ -107,11 +164,21 @@ export default function App() {
   // Demand Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [demandToEdit, setDemandToEdit] = useState<Demand | null>(null);
-  const [initialDemandColabIndex, setInitialDemandColabIndex] = useState<number | undefined>(undefined);
+  const [initialDemandColabIndex, setInitialDemandColabIndex] = useState<
+    number | undefined
+  >(undefined);
 
   // Collaborator Modal state
   const [isColabModalOpen, setIsColabModalOpen] = useState(false);
-  const [colabToEdit, setColabToEdit] = useState<{ index: number; data: Collaborator } | null>(null);
+  const [colabToEdit, setColabToEdit] = useState<{
+    index: number;
+    data: Collaborator;
+  } | null>(null);
+
+  // Debounce timers for inline typing inputs
+  const textDebounceRef = useRef<number | null>(null);
+  const colabDebounceRef = useRef<Record<string, number>>({});
+  const demandDebounceRef = useRef<Record<string, number>>({});
 
   // Dark mode
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -137,563 +204,124 @@ export default function App() {
     }
   }, [darkMode]);
 
-  // Automatic daily reset at 07:00 AM so completed/hidden demands reappear
+  // Initialize & subscribe to all Firestore collections in real time
+  useEffect(() => {
+    let active = true;
+    let unsub: (() => void) | undefined;
+
+    ensureWorkspaceInitialized(WORKSPACE_OWNER_ID, stateRef.current)
+      .then(() => {
+        if (!active) return;
+        unsub = subscribeWorkspaceData(WORKSPACE_OWNER_ID, {
+          onSettings: (texts, ownerUid, members) => {
+            setWorkspaceOwnerUid(ownerUid || WORKSPACE_OWNER_ID);
+            setMemberUids(members.length > 0 ? members : [WORKSPACE_OWNER_ID]);
+            setState((prev) => {
+              const next = { ...prev, t: texts };
+              saveState(next);
+              return next;
+            });
+          },
+          onCollaborators: (cs) => {
+            setState((prev) => {
+              const next = { ...prev, cs };
+              saveState(next);
+              return next;
+            });
+          },
+          onDemands: (ds) => {
+            setState((prev) => {
+              const next = { ...prev, ds };
+              saveState(next);
+              return next;
+            });
+          },
+          onCompletedLogs: (logs) => {
+            setState((prev) => {
+              const next = { ...prev, logs };
+              saveState(next);
+              return next;
+            });
+          },
+          onComodatos: (comodatos) => {
+            setState((prev) => {
+              const next = { ...prev, comodatos };
+              saveState(next);
+              return next;
+            });
+          },
+          onClients: (clients) => {
+            setState((prev) => {
+              const next = { ...prev, clients };
+              saveState(next);
+              return next;
+            });
+          },
+          onError: (err) => {
+            setAsyncError(err);
+          },
+        });
+      })
+      .catch((err) => {
+        setAsyncError(err instanceof Error ? err : new Error(String(err)));
+      });
+
+    return () => {
+      active = false;
+      if (unsub) unsub();
+    };
+  }, []);
+
+  const effectiveOwnerUid = workspaceOwnerUid || WORKSPACE_OWNER_ID;
+  const effectiveMemberUids = useMemo(() => {
+    const set = new Set<string>(memberUids);
+    set.add(effectiveOwnerUid);
+    return Array.from(set);
+  }, [memberUids, effectiveOwnerUid]);
+
+  // Automatic daily reset at 07:00 AM synced to Firestore
   useEffect(() => {
     const checkDailyReset = () => {
       const now = new Date();
-      setState((prev) => {
-        const needsReset = prev.ds.some(
-          (d) => Boolean(d.concluidoEm) && !isHiddenUntilNextReset(d.concluidoEm, now)
-        );
-        if (!needsReset) return prev;
+      const prev = stateRef.current;
+      const expiredDemands = prev.ds.filter(
+        (d) => Boolean(d.concluidoEm) && !isHiddenUntilNextReset(d.concluidoEm, now)
+      );
+      if (expiredDemands.length === 0) return;
 
-        let nextLogs = prev.logs || [];
-        const nextDs = prev.ds.map((d) => {
-          if (d.concluidoEm && !isHiddenUntilNextReset(d.concluidoEm, now)) {
-            nextLogs = syncDemandToLogs(nextLogs, d, prev.cs);
-            return {
-              ...d,
-              s: 'nao' as StatusKey,
-              obs: '',
-              concluidoEm: '',
-              dataConclusao: '',
-            };
-          }
-          return d;
-        });
-        const nextState = { ...prev, ds: nextDs, logs: nextLogs };
-        saveState(nextState);
-        return nextState;
+      let nextLogs = prev.logs || [];
+      const createdLogs: CompletedActivityLog[] = [];
+      const nextDs = prev.ds.map((d) => {
+        if (d.concluidoEm && !isHiddenUntilNextReset(d.concluidoEm, now)) {
+          const synced = syncDemandToLogs(nextLogs, d, prev.cs);
+          nextLogs = synced.logs;
+          if (synced.upsertedLog) createdLogs.push(synced.upsertedLog);
+          return {
+            ...d,
+            s: 'nao' as StatusKey,
+            obs: '',
+            concluidoEm: '',
+            dataConclusao: '',
+          };
+        }
+        return d;
       });
+
+      const nextState = { ...prev, ds: nextDs, logs: nextLogs };
+      setState(nextState);
+      saveState(nextState);
+
+      resetExpiredDemandsFS(
+        expiredDemands,
+        createdLogs,
+        effectiveOwnerUid,
+        effectiveMemberUids
+      ).catch((err) => setAsyncError(err instanceof Error ? err : new Error(String(err))));
     };
 
     const timer = setInterval(checkDailyReset, 30000);
     return () => clearInterval(timer);
-  }, []);
-
-  // Save changes to localStorage
-  const updateState = (updater: (prev: AppState) => AppState) => {
-    setState((prev) => {
-      const next = updater(prev);
-      saveState(next);
-      return next;
-    });
-  };
-
-  // Status toggle from table
-  const handleUpdateDemandStatus = (demandId: string, status: StatusKey) => {
-    updateState((prev) => {
-      let nextLogs = prev.logs || [];
-      const nextDs = prev.ds.map((d) => {
-        if (d.id !== demandId) return d;
-        const updated: Demand = {
-          ...d,
-          s: status,
-          dataConclusao: status === 'conc' ? d.dataConclusao || getTodayYYYYMMDD() : '',
-          ...(status !== 'conc' ? { concluidoEm: '' } : {}),
-        };
-        nextLogs = syncDemandToLogs(nextLogs, updated, prev.cs);
-        return updated;
-      });
-      return {
-        ...prev,
-        ds: nextDs,
-        logs: nextLogs,
-      };
-    });
-  };
-
-  // Update demand fields (e.g. horaInicio, horaFim, obs, concluidoEm, etc.)
-  const handleUpdateDemandFields = (demandId: string, updates: Partial<Demand>) => {
-    updateState((prev) => {
-      let nextLogs = prev.logs || [];
-      const nextDs = prev.ds.map((d) => {
-        if (d.id !== demandId) return d;
-        const updated: Demand = { ...d, ...updates };
-        if (
-          updated.s === 'conc' ||
-          updates.s !== undefined ||
-          updates.concluidoEm !== undefined
-        ) {
-          nextLogs = syncDemandToLogs(nextLogs, updated, prev.cs);
-        }
-        return updated;
-      });
-      return {
-        ...prev,
-        ds: nextDs,
-        logs: nextLogs,
-      };
-    });
-  };
-
-  // Text updates
-  const handleUpdateText = (key: keyof DashboardTexts, value: string) => {
-    updateState((prev) => ({
-      ...prev,
-      t: { ...prev.t, [key]: value },
-    }));
-  };
-
-  // Collaborator management
-  const handleAddCollaborator = () => {
-    updateState((prev) => {
-      const newColab: Collaborator = {
-        id: `colab-${Date.now()}`,
-        n: 'Novo colaborador',
-        d: 'Atividades e responsabilidades',
-        c: '#1e7fd8',
-      };
-      return {
-        ...prev,
-        cs: [...prev.cs, newColab],
-      };
-    });
-  };
-
-  const handleUpdateCollaborator = (index: number, field: keyof Collaborator, value: string) => {
-    updateState((prev) => {
-      const newCs = [...prev.cs];
-      newCs[index] = { ...newCs[index], [field]: value };
-      return { ...prev, cs: newCs };
-    });
-  };
-
-  const handleUpdateCollaboratorJornada = (index: number, updates: Partial<Collaborator>) => {
-    updateState((prev) => {
-      const newCs = [...prev.cs];
-      if (newCs[index]) {
-        newCs[index] = { ...newCs[index], ...updates };
-      }
-      return { ...prev, cs: newCs };
-    });
-  };
-
-  const handleDeleteCollaborator = (index: number) => {
-    if (!window.confirm('Tem certeza que deseja remover este colaborador e suas demandas associadas?')) {
-      return;
-    }
-    updateState((prev) => {
-      // Remove demands belonging to this collaborator and shift other indices
-      const filteredDs = prev.ds
-        .filter((d) => d.c !== index)
-        .map((d) => (d.c > index ? { ...d, c: d.c - 1 } : d));
-      const newCs = prev.cs.filter((_, idx) => idx !== index);
-      return {
-        ...prev,
-        cs: newCs,
-        ds: filteredDs,
-      };
-    });
-    if (selectedColabIndex === index) {
-      setSelectedColabIndex(null);
-    }
-  };
-
-  // Demand management
-  const handleAddDemand = () => {
-    if (state.cs.length === 0) {
-      alert('Cadastre um colaborador primeiro.');
-      return;
-    }
-    updateState((prev) => {
-      const newDemand: Demand = {
-        id: `dem-${Date.now()}`,
-        c: 0,
-        a: 'Nova demanda',
-        f: 'Diária',
-        p: '',
-        s: 'nao',
-        pr: 'med',
-        horaInicio: '08:00',
-        horaFim: '12:00',
-      };
-      return {
-        ...prev,
-        ds: [...prev.ds, newDemand],
-      };
-    });
-  };
-
-  const handleUpdateDemand = (index: number, field: keyof Demand, value: any) => {
-    updateState((prev) => {
-      const newDs = [...prev.ds];
-      const updated = { ...newDs[index], [field]: value };
-      if (field === 's' && value === 'conc' && !updated.dataConclusao) {
-        updated.dataConclusao = getTodayYYYYMMDD();
-      }
-      newDs[index] = updated;
-      const nextLogs =
-        updated.s === 'conc' || field === 's'
-          ? syncDemandToLogs(prev.logs, updated, prev.cs)
-          : prev.logs;
-      return { ...prev, ds: newDs, logs: nextLogs };
-    });
-  };
-
-  const handleDeleteDemand = (indexOrId: number | string) => {
-    updateState((prev) => ({
-      ...prev,
-      ds: typeof indexOrId === 'number'
-        ? prev.ds.filter((_, idx) => idx !== indexOrId)
-        : prev.ds.filter((d) => d.id !== indexOrId),
-    }));
-  };
-
-  const handleDeleteLog = (logId: string) => {
-    updateState((prev) => ({
-      ...prev,
-      logs: (prev.logs || []).filter((l) => l.id !== logId),
-    }));
-  };
-
-  const handleClearLogs = () => {
-    if (window.confirm('Tem certeza de que deseja apagar todo o histórico de atividades realizadas?')) {
-      updateState((prev) => ({
-        ...prev,
-        logs: [],
-      }));
-    }
-  };
-
-  // Comodato / Venda management
-  const handleSaveComodato = (
-    data: Omit<ComodatoRecord, 'id' | 'criadoEm'>,
-    editId?: string
-  ) => {
-    updateState((prev) => {
-      const current = prev.comodatos || [];
-      if (editId) {
-        return {
-          ...prev,
-          comodatos: current.map((r) =>
-            r.id === editId ? { ...r, ...data, id: editId } : r
-          ),
-        };
-      }
-      const newRecord: ComodatoRecord = {
-        ...data,
-        id: `com-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        criadoEm: new Date().toISOString(),
-      };
-      return {
-        ...prev,
-        comodatos: [newRecord, ...current],
-      };
-    });
-  };
-
-  const handleDeleteComodato = (id: string) => {
-    if (!session || session.role !== 'manager') return;
-    updateState((prev) => ({
-      ...prev,
-      comodatos: (prev.comodatos || []).filter((r) => r.id !== id),
-    }));
-  };
-
-  const handleClearComodatos = () => {
-    if (!session || session.role !== 'manager') return;
-    if (window.confirm('Tem certeza de que deseja apagar todos os registros de comodato/venda?')) {
-      updateState((prev) => ({
-        ...prev,
-        comodatos: [],
-      }));
-    }
-  };
-
-  // Clients (NB / Descrição) management
-  const handleSaveClient = (data: { nb: string; descricao: string }, editId?: string) => {
-    updateState((prev) => {
-      const current = prev.clients || [];
-      const cleanNb = data.nb.trim();
-      const cleanDesc = data.descricao.trim();
-
-      if (editId) {
-        return {
-          ...prev,
-          clients: current.map((c) =>
-            c.id === editId ? { ...c, nb: cleanNb, descricao: cleanDesc } : c
-          ),
-        };
-      }
-
-      const existingIdx = current.findIndex(
-        (c) => c.nb.trim().toLowerCase() === cleanNb.toLowerCase()
-      );
-      if (existingIdx >= 0) {
-        const next = [...current];
-        next[existingIdx] = {
-          ...next[existingIdx],
-          nb: cleanNb,
-          descricao: cleanDesc,
-        };
-        return { ...prev, clients: next };
-      }
-
-      const newClient: ClientRecord = {
-        id: `cli-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        nb: cleanNb,
-        descricao: cleanDesc,
-        criadoEm: new Date().toISOString(),
-      };
-      return {
-        ...prev,
-        clients: [newClient, ...current],
-      };
-    });
-  };
-
-  const handleImportClients = (items: Array<{ nb: string; descricao: string }>): number => {
-    let importedCount = 0;
-    updateState((prev) => {
-      const next = [...(prev.clients || [])];
-      const indexByNb = new Map<string, number>();
-      next.forEach((c, idx) => {
-        const key = c.nb.trim().toLowerCase();
-        if (key) indexByNb.set(key, idx);
-      });
-
-      items.forEach((item, i) => {
-        const cleanNb = item.nb.trim();
-        const cleanDesc = item.descricao.trim();
-        if (!cleanNb || !cleanDesc) return;
-        const key = cleanNb.toLowerCase();
-        const existingIdx = indexByNb.get(key);
-        if (typeof existingIdx === 'number') {
-          next[existingIdx] = {
-            ...next[existingIdx],
-            nb: cleanNb,
-            descricao: cleanDesc,
-          };
-        } else {
-          indexByNb.set(key, next.length);
-          next.push({
-            id: `cli-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-            nb: cleanNb,
-            descricao: cleanDesc,
-            criadoEm: new Date().toISOString(),
-          });
-        }
-        importedCount += 1;
-      });
-
-      return { ...prev, clients: next };
-    });
-    return importedCount;
-  };
-
-  const handleDeleteClient = (id: string) => {
-    if (!session || session.role !== 'manager') return;
-    updateState((prev) => ({
-      ...prev,
-      clients: (prev.clients || []).filter((c) => c.id !== id),
-    }));
-  };
-
-  const handleClearClients = () => {
-    if (!session || session.role !== 'manager') return;
-    if (window.confirm('Tem certeza de que deseja apagar todos os clientes cadastrados?')) {
-      updateState((prev) => ({
-        ...prev,
-        clients: [],
-      }));
-    }
-  };
-
-  // Save from Modal
-  const handleSaveModalDemand = (demandData: Omit<Demand, 'id'>, editId?: string) => {
-    updateState((prev) => {
-      if (editId) {
-        let nextLogs = prev.logs || [];
-        const nextDs = prev.ds.map((d) => {
-          if (d.id !== editId) return d;
-          const updated: Demand = {
-            ...d,
-            ...demandData,
-            id: editId,
-            dataConclusao:
-              demandData.s === 'conc'
-                ? d.dataConclusao || getTodayYYYYMMDD()
-                : '',
-          };
-          if (updated.s === 'conc' || d.s === 'conc') {
-            nextLogs = syncDemandToLogs(nextLogs, updated, prev.cs);
-          }
-          return updated;
-        });
-        return {
-          ...prev,
-          ds: nextDs,
-          logs: nextLogs,
-        };
-      } else {
-        const newD: Demand = {
-          ...demandData,
-          id: `dem-${Date.now()}`,
-          dataConclusao: demandData.s === 'conc' ? getTodayYYYYMMDD() : '',
-        };
-        const nextLogs =
-          newD.s === 'conc'
-            ? syncDemandToLogs(prev.logs, newD, prev.cs)
-            : prev.logs;
-        return {
-          ...prev,
-          ds: [...prev.ds, newD],
-          logs: nextLogs,
-        };
-      }
-    });
-  };
-
-  const handleResetToSeed = () => {
-    if (window.confirm('Deseja restaurar os dados de exemplo padrão? As alterações não salvas serão substituídas.')) {
-      const seed = getSeedData();
-      setState(seed);
-      saveState(seed);
-      setSelectedColabIndex(null);
-      setStatusFilter('all');
-    }
-  };
-
-  const handleClearAll = () => {
-    if (window.confirm('Tem certeza de que deseja apagar todos os colaboradores e demandas?')) {
-      const empty: AppState = {
-        t: state.t,
-        cs: [],
-        ds: [],
-        logs: [],
-        comodatos: [],
-        clients: [],
-      };
-      setState(empty);
-      saveState(empty);
-      setSelectedColabIndex(null);
-      setStatusFilter('all');
-    }
-  };
-
-  const handleImportJSON = (imported: AppState) => {
-    setState(imported);
-    saveState(imported);
-  };
-
-  const handleLogout = () => {
-    try {
-      localStorage.removeItem('painel_fin_logged_in');
-      localStorage.removeItem('painel_fin_user');
-      localStorage.removeItem('painel_fin_session');
-      sessionStorage.removeItem('painel_fin_logged_in');
-      sessionStorage.removeItem('painel_fin_user');
-      sessionStorage.removeItem('painel_fin_session');
-    } catch {}
-    setSession(null);
-  };
-
-  const handleSaveCollaboratorModal = (
-    data: Omit<Collaborator, 'id'>,
-    editIndex?: number,
-    functionsList?: ModalFunctionItem[]
-  ) => {
-    updateState((prev) => {
-      let nextCs: Collaborator[];
-      let targetColabIndex: number;
-
-      if (typeof editIndex === 'number' && editIndex >= 0) {
-        nextCs = [...prev.cs];
-        nextCs[editIndex] = { ...nextCs[editIndex], ...data };
-        targetColabIndex = editIndex;
-      } else {
-        const newColab: Collaborator = {
-          ...data,
-          id: `colab-${Date.now()}`,
-        };
-        targetColabIndex = prev.cs.length;
-        nextCs = [...prev.cs, newColab];
-      }
-
-      let nextDs = prev.ds;
-      if (Array.isArray(functionsList)) {
-        const otherDemands = prev.ds.filter((d) => d.c !== targetColabIndex);
-        const existingColabDemands = prev.ds.filter((d) => d.c === targetColabIndex);
-
-        const updatedColabDemands: Demand[] = functionsList.map((fn, idx) => {
-          const existing = fn.id
-            ? existingColabDemands.find((d) => d.id === fn.id)
-            : undefined;
-          const freq = fn.f || 'Diária';
-
-          if (existing) {
-            return {
-              ...existing,
-              a: fn.a,
-              horaInicio: fn.horaInicio,
-              horaFim: fn.horaFim,
-              f: freq,
-              p: freq === 'Diária' ? '' : (existing.p || prev.t.data || new Date().toISOString().split('T')[0]),
-            };
-          }
-
-          return {
-            id: `dem-${Date.now()}-${idx}`,
-            c: targetColabIndex,
-            a: fn.a,
-            f: freq,
-            p: freq === 'Diária' ? '' : (prev.t.data || new Date().toISOString().split('T')[0]),
-            s: 'nao',
-            pr: 'med',
-            horaInicio: fn.horaInicio,
-            horaFim: fn.horaFim,
-          };
-        });
-
-        nextDs = [...otherDemands, ...updatedColabDemands];
-      }
-
-      return { ...prev, cs: nextCs, ds: nextDs };
-    });
-  };
-
-  const handlePrint = () => {
-    setActiveTab('dash');
-    setTimeout(() => {
-      window.print();
-    }, 150);
-  };
-
-  // If not authenticated, show Login Screen first
-  if (!session) {
-    return (
-      <LoginScreen
-        collaborators={state.cs}
-        onLoginSuccess={(newSession) => {
-          setSession(newSession);
-          if (newSession.role === 'colab' && typeof newSession.colabIndex === 'number') {
-            setActiveColabProfileIndex(newSession.colabIndex);
-            setActiveTab('colab');
-          } else {
-            setActiveTab('dash');
-          }
-        }}
-      />
-    );
-  }
-
-  const isManager = session.role === 'manager';
-  const roleLabel = isManager ? 'Gestor' : 'Colaborador';
-
-  // Strict role-based isolation: collaborators can ONLY see their own routine, Comodato, and Cadastro de Clientes
-  const effectiveTab: NavTab = isManager
-    ? activeTab
-    : activeTab === 'comodato'
-    ? 'comodato'
-    : activeTab === 'clientes'
-    ? 'clientes'
-    : 'colab';
-  const effectiveColabIndex: number = isManager
-    ? activeColabProfileIndex
-    : typeof session.colabIndex === 'number'
-    ? session.colabIndex
-    : 0;
+  }, [effectiveOwnerUid, effectiveMemberUids]);
 
   const dashDemands = useMemo<Demand[]>(() => {
     if (!selectedDashDate) return [];
@@ -729,6 +357,894 @@ export default function App() {
     return mappedFromLogs;
   }, [selectedDashDate, state.ds, state.logs, state.cs]);
 
+  // Bubble async Firestore permission/network errors to ErrorBoundary
+  if (asyncError) {
+    throw asyncError;
+  }
+
+  const runFS = (promise: Promise<unknown>) => {
+    promise.catch((err) => {
+      setAsyncError(err instanceof Error ? err : new Error(String(err)));
+    });
+  };
+
+  // Save changes locally & return next state
+  const updateState = (updater: (prev: AppState) => AppState): AppState => {
+    const next = updater(stateRef.current);
+    setState(next);
+    saveState(next);
+    return next;
+  };
+
+  // Status toggle from table
+  const handleUpdateDemandStatus = (demandId: string, status: StatusKey) => {
+    let targetUpdated: Demand | null = null;
+    let syncResult: ReturnType<typeof syncDemandToLogs> | null = null;
+
+    updateState((prev) => {
+      let nextLogs = prev.logs || [];
+      const nextDs = prev.ds.map((d) => {
+        if (d.id !== demandId) return d;
+        const updated: Demand = {
+          ...d,
+          s: status,
+          dataConclusao: status === 'conc' ? d.dataConclusao || getTodayYYYYMMDD() : '',
+          ...(status !== 'conc' ? { concluidoEm: '' } : {}),
+        };
+        targetUpdated = updated;
+        syncResult = syncDemandToLogs(nextLogs, updated, prev.cs);
+        nextLogs = syncResult.logs;
+        return updated;
+      });
+      return {
+        ...prev,
+        ds: nextDs,
+        logs: nextLogs,
+      };
+    });
+
+    const resolvedSync = syncResult as ReturnType<typeof syncDemandToLogs> | null;
+    if (targetUpdated) {
+      const updated = targetUpdated as Demand;
+      runFS(
+        updateDemandFS(updated.id, {
+          s: updated.s,
+          dataConclusao: updated.dataConclusao || '',
+          concluidoEm: updated.concluidoEm || '',
+        })
+      );
+      if (resolvedSync?.upsertedLog) {
+        runFS(upsertCompletedLogFS(resolvedSync.upsertedLog, effectiveOwnerUid, effectiveMemberUids));
+      } else if (resolvedSync?.removedLogId) {
+        runFS(deleteCompletedLogFS(resolvedSync.removedLogId));
+      }
+    }
+  };
+
+  // Update demand fields (e.g. horaInicio, horaFim, obs, concluidoEm, etc.)
+  const handleUpdateDemandFields = (demandId: string, updates: Partial<Demand>) => {
+    let targetUpdated: Demand | null = null;
+    let syncResult: ReturnType<typeof syncDemandToLogs> | null = null;
+
+    updateState((prev) => {
+      let nextLogs = prev.logs || [];
+      const nextDs = prev.ds.map((d) => {
+        if (d.id !== demandId) return d;
+        const updated: Demand = { ...d, ...updates };
+        targetUpdated = updated;
+        if (
+          updated.s === 'conc' ||
+          updates.s !== undefined ||
+          updates.concluidoEm !== undefined
+        ) {
+          syncResult = syncDemandToLogs(nextLogs, updated, prev.cs);
+          nextLogs = syncResult.logs;
+        }
+        return updated;
+      });
+      return {
+        ...prev,
+        ds: nextDs,
+        logs: nextLogs,
+      };
+    });
+
+    const resolvedSync = syncResult as ReturnType<typeof syncDemandToLogs> | null;
+    if (targetUpdated) {
+      runFS(updateDemandFS(demandId, updates));
+      if (resolvedSync?.upsertedLog) {
+        runFS(upsertCompletedLogFS(resolvedSync.upsertedLog, effectiveOwnerUid, effectiveMemberUids));
+      } else if (resolvedSync?.removedLogId) {
+        runFS(deleteCompletedLogFS(resolvedSync.removedLogId));
+      }
+    }
+  };
+
+  // Text updates (debounced write to Firestore)
+  const handleUpdateText = (key: keyof DashboardTexts, value: string) => {
+    const nextState = updateState((prev) => ({
+      ...prev,
+      t: { ...prev.t, [key]: value },
+    }));
+
+    if (textDebounceRef.current) {
+      window.clearTimeout(textDebounceRef.current);
+    }
+    textDebounceRef.current = window.setTimeout(() => {
+      runFS(saveDashboardTextsFS(nextState.t, effectiveOwnerUid, effectiveMemberUids));
+    }, 350);
+  };
+
+  // Collaborator management
+  const handleAddCollaborator = () => {
+    const newColab: Collaborator = {
+      id: sanitizeId(`colab-${Date.now()}`, 'colab'),
+      n: 'Novo colaborador',
+      d: 'Atividades e responsabilidades',
+      c: '#1e7fd8',
+      jornadaStatus: 'nao_iniciada',
+      jornadaInicio: '',
+      jornadaFim: '',
+      jornadaData: '',
+    };
+    const nextState = updateState((prev) => ({
+      ...prev,
+      cs: [...prev.cs, newColab],
+    }));
+    runFS(
+      createCollaboratorFS(
+        newColab,
+        nextState.cs.length - 1,
+        effectiveOwnerUid,
+        effectiveMemberUids
+      )
+    );
+  };
+
+  const handleUpdateCollaborator = (
+    index: number,
+    field: keyof Collaborator,
+    value: string
+  ) => {
+    const target = stateRef.current.cs[index];
+    updateState((prev) => {
+      const newCs = [...prev.cs];
+      if (newCs[index]) {
+        newCs[index] = { ...newCs[index], [field]: value };
+      }
+      return { ...prev, cs: newCs };
+    });
+
+    if (target) {
+      if (colabDebounceRef.current[target.id]) {
+        window.clearTimeout(colabDebounceRef.current[target.id]);
+      }
+      colabDebounceRef.current[target.id] = window.setTimeout(() => {
+        runFS(updateCollaboratorFS(target.id, { [field]: value } as Partial<Collaborator>));
+      }, 350);
+    }
+  };
+
+  const handleUpdateCollaboratorJornada = (
+    index: number,
+    updates: Partial<Collaborator>
+  ) => {
+    const target = stateRef.current.cs[index];
+    updateState((prev) => {
+      const newCs = [...prev.cs];
+      if (newCs[index]) {
+        newCs[index] = { ...newCs[index], ...updates };
+      }
+      return { ...prev, cs: newCs };
+    });
+
+    if (target) {
+      runFS(updateCollaboratorFS(target.id, updates));
+    }
+  };
+
+  const handleDeleteCollaborator = (index: number) => {
+    if (
+      !window.confirm(
+        'Tem certeza que deseja remover este colaborador e suas demandas associadas?'
+      )
+    ) {
+      return;
+    }
+    const prevSnapshot = stateRef.current;
+    const deletedColab = prevSnapshot.cs[index];
+
+    const nextState = updateState((prev) => {
+      const filteredDs = prev.ds
+        .filter((d) => d.c !== index)
+        .map((d) => (d.c > index ? { ...d, c: d.c - 1 } : d));
+      const newCs = prev.cs.filter((_, idx) => idx !== index);
+      return {
+        ...prev,
+        cs: newCs,
+        ds: filteredDs,
+      };
+    });
+
+    if (selectedColabIndex === index) {
+      setSelectedColabIndex(null);
+    }
+
+    if (deletedColab) {
+      runFS(
+        deleteCollaboratorAndShiftDemandsFS(
+          deletedColab.id,
+          index,
+          nextState.cs,
+          prevSnapshot.ds
+        )
+      );
+    }
+  };
+
+  // Demand management
+  const handleAddDemand = () => {
+    if (stateRef.current.cs.length === 0) {
+      alert('Cadastre um colaborador primeiro.');
+      return;
+    }
+    const newDemand: Demand = {
+      id: sanitizeId(`dem-${Date.now()}`, 'dem'),
+      c: 0,
+      a: 'Nova demanda',
+      f: 'Diária',
+      p: '',
+      s: 'nao',
+      pr: 'med',
+      horaInicio: '08:00',
+      horaFim: '12:00',
+      obs: '',
+      concluidoEm: '',
+      dataConclusao: '',
+    };
+    updateState((prev) => ({
+      ...prev,
+      ds: [...prev.ds, newDemand],
+    }));
+
+    runFS(createDemandFS(newDemand, effectiveOwnerUid, effectiveMemberUids));
+  };
+
+  const handleUpdateDemand = (index: number, field: keyof Demand, value: any) => {
+    let targetUpdated: Demand | null = null;
+    let syncResult: ReturnType<typeof syncDemandToLogs> | null = null;
+
+    updateState((prev) => {
+      const newDs = [...prev.ds];
+      const existing = newDs[index];
+      if (!existing) return prev;
+      const updated = { ...existing, [field]: value };
+      if (field === 's' && value === 'conc' && !updated.dataConclusao) {
+        updated.dataConclusao = getTodayYYYYMMDD();
+      }
+      newDs[index] = updated;
+      targetUpdated = updated;
+      if (updated.s === 'conc' || field === 's') {
+        syncResult = syncDemandToLogs(prev.logs, updated, prev.cs);
+      }
+      return {
+        ...prev,
+        ds: newDs,
+        logs: syncResult ? syncResult.logs : prev.logs,
+      };
+    });
+
+    const resolvedSync = syncResult as ReturnType<typeof syncDemandToLogs> | null;
+    if (targetUpdated) {
+      const updated = targetUpdated as Demand;
+      const patch: Partial<Demand> = { [field]: value };
+      if (field === 's' && value === 'conc') {
+        patch.dataConclusao = updated.dataConclusao;
+      }
+
+      if (field === 'a') {
+        if (demandDebounceRef.current[updated.id]) {
+          window.clearTimeout(demandDebounceRef.current[updated.id]);
+        }
+        demandDebounceRef.current[updated.id] = window.setTimeout(() => {
+          runFS(updateDemandFS(updated.id, patch));
+        }, 350);
+      } else {
+        runFS(updateDemandFS(updated.id, patch));
+      }
+
+      if (resolvedSync?.upsertedLog) {
+        runFS(upsertCompletedLogFS(resolvedSync.upsertedLog, effectiveOwnerUid, effectiveMemberUids));
+      } else if (resolvedSync?.removedLogId) {
+        runFS(deleteCompletedLogFS(resolvedSync.removedLogId));
+      }
+    }
+  };
+
+  const handleDeleteDemand = (indexOrId: number | string) => {
+    const target =
+      typeof indexOrId === 'number'
+        ? stateRef.current.ds[indexOrId]
+        : stateRef.current.ds.find((d) => d.id === indexOrId);
+
+    updateState((prev) => ({
+      ...prev,
+      ds:
+        typeof indexOrId === 'number'
+          ? prev.ds.filter((_, idx) => idx !== indexOrId)
+          : prev.ds.filter((d) => d.id !== indexOrId),
+    }));
+
+    if (target) {
+      runFS(deleteDemandFS(target.id));
+    }
+  };
+
+  const handleDeleteLog = (logId: string) => {
+    updateState((prev) => ({
+      ...prev,
+      logs: (prev.logs || []).filter((l) => l.id !== logId),
+    }));
+    runFS(deleteCompletedLogFS(logId));
+  };
+
+  const handleClearLogs = () => {
+    if (
+      window.confirm(
+        'Tem certeza de que deseja apagar todo o histórico de atividades realizadas?'
+      )
+    ) {
+      const logIds = (stateRef.current.logs || []).map((l) => l.id);
+      updateState((prev) => ({
+        ...prev,
+        logs: [],
+      }));
+
+      if (logIds.length > 0) {
+        runFS(clearAllCompletedLogsFS(logIds));
+      }
+    }
+  };
+
+  // Comodato / Venda / Recolha management
+  const handleSaveComodato = (
+    data: Omit<ComodatoRecord, 'id' | 'criadoEm'>,
+    editId?: string
+  ) => {
+    let savedRecord: ComodatoRecord | null = null;
+    updateState((prev) => {
+      const current = prev.comodatos || [];
+      if (editId) {
+        const nextList = current.map((r) => {
+          if (r.id === editId) {
+            savedRecord = { ...r, ...data, id: editId };
+            return savedRecord;
+          }
+          return r;
+        });
+        return { ...prev, comodatos: nextList };
+      }
+
+      const newRecord: ComodatoRecord = {
+        ...data,
+        id: sanitizeId(
+          `com-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          'com'
+        ),
+        criadoEm: new Date().toISOString(),
+      };
+      savedRecord = newRecord;
+      return {
+        ...prev,
+        comodatos: [newRecord, ...current],
+      };
+    });
+
+    if (savedRecord) {
+      runFS(
+        upsertComodatoFS(
+          savedRecord,
+          effectiveOwnerUid,
+          effectiveMemberUids,
+          Boolean(editId)
+        )
+      );
+    }
+  };
+
+  const handleDeleteComodato = (id: string) => {
+    if (!session || session.role !== 'manager') return;
+    updateState((prev) => ({
+      ...prev,
+      comodatos: (prev.comodatos || []).filter((r) => r.id !== id),
+    }));
+    runFS(deleteComodatoFS(id));
+  };
+
+  const handleClearComodatos = () => {
+    if (!session || session.role !== 'manager') return;
+    if (
+      window.confirm(
+        'Tem certeza de que deseja apagar todos os registros de comodato/venda?'
+      )
+    ) {
+      const ids = (stateRef.current.comodatos || []).map((c) => c.id);
+      updateState((prev) => ({
+        ...prev,
+        comodatos: [],
+      }));
+
+      if (ids.length > 0) {
+        runFS(clearAllComodatosFS(ids));
+      }
+    }
+  };
+
+  // Clients (NB / Descrição) management
+  const handleSaveClient = (
+    data: { nb: string; descricao: string },
+    editId?: string
+  ) => {
+    let savedClient: ClientRecord | null = null;
+    let isUpdate = false;
+
+    updateState((prev) => {
+      const current = prev.clients || [];
+      const cleanNb = data.nb.trim();
+      const cleanDesc = data.descricao.trim();
+
+      if (editId) {
+        isUpdate = true;
+        const next = current.map((c) => {
+          if (c.id === editId) {
+            savedClient = { ...c, nb: cleanNb, descricao: cleanDesc };
+            return savedClient;
+          }
+          return c;
+        });
+        return { ...prev, clients: next };
+      }
+
+      const existingIdx = current.findIndex(
+        (c) => c.nb.trim().toLowerCase() === cleanNb.toLowerCase()
+      );
+      if (existingIdx >= 0) {
+        isUpdate = true;
+        const next = [...current];
+        savedClient = {
+          ...next[existingIdx],
+          nb: cleanNb,
+          descricao: cleanDesc,
+        };
+        next[existingIdx] = savedClient;
+        return { ...prev, clients: next };
+      }
+
+      const newClient: ClientRecord = {
+        id: sanitizeId(
+          `cli-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          'cli'
+        ),
+        nb: cleanNb,
+        descricao: cleanDesc,
+        criadoEm: new Date().toISOString(),
+      };
+      savedClient = newClient;
+      return {
+        ...prev,
+        clients: [newClient, ...current],
+      };
+    });
+
+    if (savedClient) {
+      runFS(
+        upsertClientFS(
+          savedClient,
+          effectiveOwnerUid,
+          effectiveMemberUids,
+          isUpdate
+        )
+      );
+    }
+  };
+
+  const handleImportClients = (
+    items: Array<{ nb: string; descricao: string }>
+  ): number => {
+    let importedCount = 0;
+    const batchUpserts: Array<{ record: ClientRecord; isEdit: boolean }> = [];
+
+    updateState((prev) => {
+      const next = [...(prev.clients || [])];
+      const indexByNb = new Map<string, number>();
+      next.forEach((c, idx) => {
+        const key = c.nb.trim().toLowerCase();
+        if (key) indexByNb.set(key, idx);
+      });
+
+      items.forEach((item, i) => {
+        const cleanNb = item.nb.trim();
+        const cleanDesc = item.descricao.trim();
+        if (!cleanNb || !cleanDesc) return;
+        const key = cleanNb.toLowerCase();
+        const existingIdx = indexByNb.get(key);
+        if (typeof existingIdx === 'number') {
+          const updated: ClientRecord = {
+            ...next[existingIdx],
+            nb: cleanNb,
+            descricao: cleanDesc,
+          };
+          next[existingIdx] = updated;
+          batchUpserts.push({ record: updated, isEdit: true });
+        } else {
+          indexByNb.set(key, next.length);
+          const created: ClientRecord = {
+            id: sanitizeId(
+              `cli-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+              'cli'
+            ),
+            nb: cleanNb,
+            descricao: cleanDesc,
+            criadoEm: new Date().toISOString(),
+          };
+          next.push(created);
+          batchUpserts.push({ record: created, isEdit: false });
+        }
+        importedCount += 1;
+      });
+
+      return { ...prev, clients: next };
+    });
+
+    if (batchUpserts.length > 0) {
+      runFS(importClientsBatchFS(batchUpserts, effectiveOwnerUid, effectiveMemberUids));
+    }
+
+    return importedCount;
+  };
+
+  const handleDeleteClient = (id: string) => {
+    if (!session || session.role !== 'manager') return;
+    updateState((prev) => ({
+      ...prev,
+      clients: (prev.clients || []).filter((c) => c.id !== id),
+    }));
+    runFS(deleteClientFS(id));
+  };
+
+  const handleClearClients = () => {
+    if (!session || session.role !== 'manager') return;
+    if (
+      window.confirm(
+        'Tem certeza de que deseja apagar todos os clientes cadastrados?'
+      )
+    ) {
+      const ids = (stateRef.current.clients || []).map((c) => c.id);
+      updateState((prev) => ({
+        ...prev,
+        clients: [],
+      }));
+
+      if (ids.length > 0) {
+        runFS(clearAllClientsFS(ids));
+      }
+    }
+  };
+
+  // Save from Demand Modal
+  const handleSaveModalDemand = (
+    demandData: Omit<Demand, 'id'>,
+    editId?: string
+  ) => {
+    let savedDemand: Demand | null = null;
+    let syncResult: ReturnType<typeof syncDemandToLogs> | null = null;
+
+    updateState((prev) => {
+      if (editId) {
+        let nextLogs = prev.logs || [];
+        const nextDs = prev.ds.map((d) => {
+          if (d.id !== editId) return d;
+          const updated: Demand = {
+            ...d,
+            ...demandData,
+            id: editId,
+            dataConclusao:
+              demandData.s === 'conc'
+                ? d.dataConclusao || getTodayYYYYMMDD()
+                : '',
+          };
+          savedDemand = updated;
+          if (updated.s === 'conc' || d.s === 'conc') {
+            syncResult = syncDemandToLogs(nextLogs, updated, prev.cs);
+            nextLogs = syncResult.logs;
+          }
+          return updated;
+        });
+        return {
+          ...prev,
+          ds: nextDs,
+          logs: nextLogs,
+        };
+      } else {
+        const newD: Demand = {
+          ...demandData,
+          id: sanitizeId(`dem-${Date.now()}`, 'dem'),
+          obs: demandData.obs || '',
+          concluidoEm: demandData.concluidoEm || '',
+          dataConclusao: demandData.s === 'conc' ? getTodayYYYYMMDD() : '',
+        };
+        savedDemand = newD;
+        if (newD.s === 'conc') {
+          syncResult = syncDemandToLogs(prev.logs, newD, prev.cs);
+        }
+        return {
+          ...prev,
+          ds: [...prev.ds, newD],
+          logs: syncResult ? syncResult.logs : prev.logs,
+        };
+      }
+    });
+
+    const resolvedSync = syncResult as ReturnType<typeof syncDemandToLogs> | null;
+    if (savedDemand) {
+      const dem = savedDemand as Demand;
+      if (editId) {
+        runFS(updateDemandFS(dem.id, dem));
+      } else {
+        runFS(createDemandFS(dem, effectiveOwnerUid, effectiveMemberUids));
+      }
+      if (resolvedSync?.upsertedLog) {
+        runFS(upsertCompletedLogFS(resolvedSync.upsertedLog, effectiveOwnerUid, effectiveMemberUids));
+      } else if (resolvedSync?.removedLogId) {
+        runFS(deleteCompletedLogFS(resolvedSync.removedLogId));
+      }
+    }
+  };
+
+  const handleResetToSeed = () => {
+    if (
+      window.confirm(
+        'Deseja restaurar os dados de exemplo padrão? As alterações não salvas serão substituídas.'
+      )
+    ) {
+      const prevSnapshot = stateRef.current;
+      const seed = getSeedData();
+      setState(seed);
+      saveState(seed);
+      setSelectedColabIndex(null);
+      setStatusFilter('all');
+
+      runFS(
+        replaceWorkspaceStateFS(
+          seed,
+          prevSnapshot,
+          effectiveOwnerUid,
+          effectiveMemberUids,
+          true
+        )
+      );
+    }
+  };
+
+  const handleClearAll = () => {
+    if (
+      window.confirm(
+        'Tem certeza de que deseja apagar todos os colaboradores e demandas?'
+      )
+    ) {
+      const prevSnapshot = stateRef.current;
+      const empty: AppState = {
+        t: stateRef.current.t,
+        cs: [],
+        ds: [],
+        logs: [],
+        comodatos: [],
+        clients: [],
+      };
+      setState(empty);
+      saveState(empty);
+      setSelectedColabIndex(null);
+      setStatusFilter('all');
+
+      runFS(
+        replaceWorkspaceStateFS(
+          empty,
+          prevSnapshot,
+          effectiveOwnerUid,
+          effectiveMemberUids,
+          true
+        )
+      );
+    }
+  };
+
+  const handleImportJSON = (imported: AppState) => {
+    const prevSnapshot = stateRef.current;
+    setState(imported);
+    saveState(imported);
+
+    runFS(
+      replaceWorkspaceStateFS(
+        imported,
+        prevSnapshot,
+        effectiveOwnerUid,
+        effectiveMemberUids,
+        true
+      )
+    );
+  };
+
+  const handleLogout = () => {
+    try {
+      localStorage.removeItem('painel_fin_logged_in');
+      localStorage.removeItem('painel_fin_user');
+      localStorage.removeItem('painel_fin_session');
+      sessionStorage.removeItem('painel_fin_logged_in');
+      sessionStorage.removeItem('painel_fin_user');
+      sessionStorage.removeItem('painel_fin_session');
+    } catch {}
+    setSession(null);
+  };
+
+  const handleSaveCollaboratorModal = (
+    data: Omit<Collaborator, 'id'>,
+    editIndex?: number,
+    functionsList?: ModalFunctionItem[]
+  ) => {
+    const prevSnapshot = stateRef.current;
+    let targetColab: Collaborator | null = null;
+    let targetColabIndex = 0;
+    let nextColabDemands: Demand[] = [];
+    let removedDemandIds: string[] = [];
+
+    updateState((prev) => {
+      let nextCs: Collaborator[];
+
+      if (typeof editIndex === 'number' && editIndex >= 0 && prev.cs[editIndex]) {
+        nextCs = [...prev.cs];
+        nextCs[editIndex] = { ...nextCs[editIndex], ...data };
+        targetColab = nextCs[editIndex];
+        targetColabIndex = editIndex;
+      } else {
+        const newColab: Collaborator = {
+          ...data,
+          id: sanitizeId(`colab-${Date.now()}`, 'colab'),
+          jornadaStatus: data.jornadaStatus || 'nao_iniciada',
+          jornadaInicio: data.jornadaInicio || '',
+          jornadaFim: data.jornadaFim || '',
+          jornadaData: data.jornadaData || '',
+        };
+        targetColab = newColab;
+        targetColabIndex = prev.cs.length;
+        nextCs = [...prev.cs, newColab];
+      }
+
+      let nextDs = prev.ds;
+      if (Array.isArray(functionsList)) {
+        const otherDemands = prev.ds.filter((d) => d.c !== targetColabIndex);
+        const existingColabDemands = prev.ds.filter((d) => d.c === targetColabIndex);
+
+        const updatedColabDemands: Demand[] = functionsList.map((fn, idx) => {
+          const existing = fn.id
+            ? existingColabDemands.find((d) => d.id === fn.id)
+            : undefined;
+          const freq = fn.f || 'Diária';
+
+          if (existing) {
+            return {
+              ...existing,
+              a: fn.a,
+              horaInicio: fn.horaInicio,
+              horaFim: fn.horaFim,
+              f: freq,
+              p:
+                freq === 'Diária'
+                  ? ''
+                  : existing.p || prev.t.data || new Date().toISOString().split('T')[0],
+            };
+          }
+
+          return {
+            id: sanitizeId(`dem-${Date.now()}-${idx}`, 'dem'),
+            c: targetColabIndex,
+            a: fn.a,
+            f: freq,
+            p:
+              freq === 'Diária'
+                ? ''
+                : prev.t.data || new Date().toISOString().split('T')[0],
+            s: 'nao',
+            pr: 'med',
+            horaInicio: fn.horaInicio,
+            horaFim: fn.horaFim,
+            obs: '',
+            concluidoEm: '',
+            dataConclusao: '',
+          };
+        });
+
+        const keptIds = new Set(updatedColabDemands.map((d) => d.id));
+        removedDemandIds = existingColabDemands
+          .filter((d) => !keptIds.has(d.id))
+          .map((d) => d.id);
+        nextColabDemands = updatedColabDemands;
+        nextDs = [...otherDemands, ...updatedColabDemands];
+      }
+
+      return { ...prev, cs: nextCs, ds: nextDs };
+    });
+
+    if (targetColab) {
+      const colab = targetColab as Collaborator;
+      if (typeof editIndex === 'number' && editIndex >= 0 && prevSnapshot.cs[editIndex]) {
+        runFS(updateCollaboratorFS(colab.id, data));
+      } else {
+        runFS(
+          createCollaboratorFS(
+            colab,
+            targetColabIndex,
+            effectiveOwnerUid,
+            effectiveMemberUids
+          )
+        );
+      }
+
+      if (Array.isArray(functionsList)) {
+        runFS(
+          syncColabDemandsBatchFS(
+            targetColabIndex,
+            nextColabDemands,
+            removedDemandIds,
+            effectiveOwnerUid,
+            effectiveMemberUids
+          )
+        );
+      }
+    }
+  };
+
+  const handlePrint = () => {
+    setActiveTab('dash');
+    setTimeout(() => {
+      window.print();
+    }, 150);
+  };
+
+  // Classic login screen with matrícula / usuário + senha
+  if (!session) {
+    return (
+      <LoginScreen
+        collaborators={state.cs}
+        onLoginSuccess={(newSession) => {
+          setSession(newSession);
+          if (newSession.role === 'colab' && typeof newSession.colabIndex === 'number') {
+            setActiveColabProfileIndex(newSession.colabIndex);
+            setActiveTab('colab');
+          } else {
+            setActiveTab('dash');
+          }
+        }}
+      />
+    );
+  }
+
+  const isManager = session.role === 'manager';
+  const roleLabel = isManager ? 'Gestor' : 'Colaborador';
+
+  // Strict role-based isolation: collaborators can ONLY see their own routine, Comodato, and Cadastro de Clientes
+  const effectiveTab: NavTab = isManager
+    ? activeTab
+    : activeTab === 'comodato'
+    ? 'comodato'
+    : activeTab === 'clientes'
+    ? 'clientes'
+    : 'colab';
+  const effectiveColabIndex: number = isManager
+    ? activeColabProfileIndex
+    : typeof session.colabIndex === 'number'
+    ? session.colabIndex
+    : 0;
+
   return (
     <div className="min-h-screen bg-[#eef3f9] dark:bg-[#0e1623] text-[#14263f] dark:text-[#e8eef7] font-sans antialiased flex flex-col transition-colors duration-200">
       {/* Top Header */}
@@ -762,7 +1278,9 @@ export default function App() {
         onOpenNewDemand={() => {
           if (isManager) {
             setDemandToEdit(null);
-            setInitialDemandColabIndex(effectiveTab === 'colab' ? effectiveColabIndex : undefined);
+            setInitialDemandColabIndex(
+              effectiveTab === 'colab' ? effectiveColabIndex : undefined
+            );
             setIsModalOpen(true);
           }
         }}
@@ -771,7 +1289,7 @@ export default function App() {
         completedLogsCount={state.logs?.length || 0}
         comodatosCount={state.comodatos?.length || 0}
         clientsCount={state.clients?.length || 0}
-        userRole={session.role}
+        userRole={isManager ? 'manager' : 'colab'}
         userColabIndex={session.colabIndex}
       />
 
@@ -855,10 +1373,7 @@ export default function App() {
               </div>
 
               {/* Right Column: Charts & Priority Breakdown */}
-              <ChartsPanel
-                collaborators={state.cs}
-                demands={dashDemands}
-              />
+              <ChartsPanel collaborators={state.cs} demands={dashDemands} />
             </div>
 
             {/* 3. Footer Cards */}
