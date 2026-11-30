@@ -32,10 +32,13 @@ const OPERATION_TYPES: ComodatoOperationType[] = ['Empréstimo', 'Venda', 'Recol
 const EQUIPMENT_SUGGESTIONS = [
   'Freezer',
   'Cervejeira',
-  'Expositor',
   'Chopeira',
   'Mesa / Cadeira',
   'Caixa Térmica',
+  'Garrafeira de Litrinho 300ml',
+  'Garrafeira de Litrão 1L',
+  'Garrafeira de 600ml',
+  'Garrafeira de 600ml Verde',
 ];
 
 const OPERATION_BADGE: Record<ComodatoOperationType, string> = {
@@ -61,6 +64,7 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
   const [cliente, setCliente] = useState('');
   const [quantidade, setQuantidade] = useState<number>(1);
   const [tipoEquipamento, setTipoEquipamento] = useState('Freezer');
+  const [isCustomEquipment, setIsCustomEquipment] = useState(false);
   const [observacao, setObservacao] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -101,6 +105,7 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
     setCliente('');
     setQuantidade(1);
     setTipoEquipamento('Freezer');
+    setIsCustomEquipment(false);
     setObservacao('');
   };
 
@@ -168,8 +173,10 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
     setPlaca(rec.placa || '');
     setNb(rec.nb || '');
     setCliente(rec.cliente || '');
+    const eq = rec.tipoEquipamento || 'Freezer';
     setQuantidade(rec.quantidade || 1);
-    setTipoEquipamento(rec.tipoEquipamento || 'Freezer');
+    setTipoEquipamento(eq);
+    setIsCustomEquipment(!EQUIPMENT_SUGGESTIONS.includes(eq));
     setObservacao(rec.observacao || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -462,20 +469,55 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                 Tipo de Equipamento *
               </label>
-              <input
-                type="text"
-                list="comodato-equipment-list"
-                value={tipoEquipamento}
-                onChange={(e) => setTipoEquipamento(e.target.value)}
-                placeholder="Ex: Freezer, Cervejeira..."
-                className="w-full px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                required
-              />
-              <datalist id="comodato-equipment-list">
-                {EQUIPMENT_SUGGESTIONS.map((eq) => (
-                  <option key={eq} value={eq} />
-                ))}
-              </datalist>
+              {isCustomEquipment ? (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={tipoEquipamento}
+                    onChange={(e) => setTipoEquipamento(e.target.value)}
+                    placeholder="Digite o tipo de equipamento..."
+                    className="w-full px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCustomEquipment(false);
+                      setTipoEquipamento(EQUIPMENT_SUGGESTIONS[0]);
+                    }}
+                    title="Voltar para a lista de equipamentos"
+                    className="px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold shrink-0 cursor-pointer"
+                  >
+                    Lista
+                  </button>
+                </div>
+              ) : (
+                <select
+                  value={
+                    EQUIPMENT_SUGGESTIONS.includes(tipoEquipamento)
+                      ? tipoEquipamento
+                      : EQUIPMENT_SUGGESTIONS[0]
+                  }
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '__custom__') {
+                      setIsCustomEquipment(true);
+                      setTipoEquipamento('');
+                    } else {
+                      setTipoEquipamento(val);
+                    }
+                  }}
+                  className="w-full px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                  required
+                >
+                  {EQUIPMENT_SUGGESTIONS.map((eq) => (
+                    <option key={eq} value={eq}>
+                      {eq}
+                    </option>
+                  ))}
+                  <option value="__custom__">Outro (digitar)...</option>
+                </select>
+              )}
             </div>
           </div>
 
