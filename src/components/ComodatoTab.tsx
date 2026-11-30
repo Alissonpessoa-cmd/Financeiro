@@ -24,6 +24,7 @@ interface ComodatoTabProps {
   onSaveRecord: (data: Omit<ComodatoRecord, 'id' | 'criadoEm'>, editId?: string) => void;
   onDeleteRecord: (id: string) => void;
   onClearRecords?: () => void;
+  canEdit?: boolean;
   canDelete?: boolean;
 }
 
@@ -53,8 +54,10 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
   onSaveRecord,
   onDeleteRecord,
   onClearRecords,
+  canEdit = true,
   canDelete = false,
 }) => {
+  const showActionsColumn = canEdit || canDelete;
   const [tipoOperacao, setTipoOperacao] = useState<ComodatoOperationType>('Empréstimo');
   const [data, setData] = useState<string>(getTodayYYYYMMDD());
   const [mapa, setMapa] = useState('');
@@ -297,7 +300,8 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
       </div>
 
       {/* 2. Formulário de Cadastro / Edição */}
-      <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xs overflow-hidden">
+      {canEdit && (
+        <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xs overflow-hidden">
         <div className="bg-gradient-to-r from-[#0d3b73] via-[#124d94] to-[#1a64b5] px-5 py-4 text-white flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -547,6 +551,7 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
           </div>
         </form>
       </div>
+      )}
 
       {/* 3. Tabela de Registros */}
       <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xs overflow-hidden">
@@ -651,20 +656,24 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
                 <th className="py-2.5 px-3 font-bold text-center whitespace-nowrap">Qtd</th>
                 <th className="py-2.5 px-3 font-bold whitespace-nowrap">Equipamento</th>
                 <th className="py-2.5 px-3 font-bold min-w-[160px]">Observação</th>
-                <th className="py-2.5 px-3.5 font-bold text-right whitespace-nowrap no-print">Ações</th>
+                {showActionsColumn && (
+                  <th className="py-2.5 px-3.5 font-bold text-right whitespace-nowrap no-print">Ações</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
               {filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="py-12 text-center text-slate-400 dark:text-slate-500">
+                  <td colSpan={showActionsColumn ? 11 : 10} className="py-12 text-center text-slate-400 dark:text-slate-500">
                     <Package className="w-10 h-10 mx-auto mb-2.5 opacity-30" />
                     <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
                       Nenhuma movimentação de comodato registrada.
                     </p>
-                    <p className="text-xs mt-1">
-                      Preencha o formulário acima para registrar empréstimos, vendas ou recolhas.
-                    </p>
+                    {canEdit && (
+                      <p className="text-xs mt-1">
+                        Preencha o formulário acima para registrar empréstimos, vendas ou recolhas.
+                      </p>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -717,28 +726,32 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
                     <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
                       {rec.observacao || <span className="text-slate-400">—</span>}
                     </td>
-                    <td className="py-2.5 px-3.5 text-right whitespace-nowrap no-print">
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleEditRow(rec)}
-                          title="Editar registro"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => onDeleteRecord(rec.id)}
-                            title="Excluir registro"
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
+                    {showActionsColumn && (
+                      <td className="py-2.5 px-3.5 text-right whitespace-nowrap no-print">
+                        <div className="flex items-center justify-end gap-1">
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => handleEditRow(rec)}
+                              title="Editar registro"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteRecord(rec.id)}
+                              title="Excluir registro"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

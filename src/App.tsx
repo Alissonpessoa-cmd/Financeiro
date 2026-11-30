@@ -877,6 +877,7 @@ export default function App() {
     data: Omit<ComodatoRecord, 'id' | 'criadoEm'>,
     editId?: string
   ) => {
+    if (session?.role === 'comodato') return;
     let savedRecord: ComodatoRecord | null = null;
     let isUpdate = false;
 
@@ -1604,6 +1605,7 @@ export default function App() {
             onSaveRecord={handleSaveComodato}
             onDeleteRecord={handleDeleteComodato}
             onClearRecords={handleClearComodatos}
+            canEdit={!isComodatoOnly}
             canDelete={isManager}
           />
         )}
