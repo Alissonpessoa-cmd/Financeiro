@@ -204,7 +204,7 @@ export function exportComodatosToCSV(records: ComodatoRecord[]) {
   const headers = [
     'Data',
     'Tipo (Venda / Comodato)',
-    'Mapa',
+    'Mapa do Carro',
     'Motorista',
     'Placa do Carro',
     'NB',
