@@ -65,7 +65,7 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
   const [placa, setPlaca] = useState('');
   const [nb, setNb] = useState('');
   const [cliente, setCliente] = useState('');
-  const [quantidade, setQuantidade] = useState<number>(1);
+  const [quantidade, setQuantidade] = useState<string>('');
   const [tipoEquipamento, setTipoEquipamento] = useState('Freezer');
   const [isCustomEquipment, setIsCustomEquipment] = useState(false);
   const [observacao, setObservacao] = useState('');
@@ -106,7 +106,7 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
     setPlaca('');
     setNb('');
     setCliente('');
-    setQuantidade(1);
+    setQuantidade('');
     setTipoEquipamento('Freezer');
     setIsCustomEquipment(false);
     setObservacao('');
@@ -142,6 +142,11 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
       alert('Informe o NB cadastrado ou a Descrição do Cliente.');
       return;
     }
+    const parsedQuantidade = parseInt(quantidade, 10);
+    if (!Number.isFinite(parsedQuantidade) || parsedQuantidade < 1 || parsedQuantidade > 99999) {
+      alert('Informe a Quantidade manualmente (entre 1 e 99999).');
+      return;
+    }
 
     onSaveRecord(
       {
@@ -152,7 +157,7 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
         placa: placa.trim().toUpperCase(),
         nb: nb.trim(),
         cliente: resolvedCliente,
-        quantidade: Math.max(1, Number(quantidade) || 1),
+        quantidade: parsedQuantidade,
         tipoEquipamento: tipoEquipamento.trim() || 'Freezer',
         observacao: observacao.trim(),
       },
@@ -177,7 +182,7 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
     setNb(rec.nb || '');
     setCliente(rec.cliente || '');
     const eq = rec.tipoEquipamento || 'Freezer';
-    setQuantidade(rec.quantidade || 1);
+    setQuantidade(String(rec.quantidade || 1));
     setTipoEquipamento(eq);
     setIsCustomEquipment(!EQUIPMENT_SUGGESTIONS.includes(eq));
     setObservacao(rec.observacao || '');
@@ -459,12 +464,16 @@ export const ComodatoTab: React.FC<ComodatoTabProps> = ({
                 Quantidade *
               </label>
               <input
-                type="number"
-                min={1}
-                max={99999}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 value={quantidade}
-                onChange={(e) => setQuantidade(Math.max(1, Number(e.target.value) || 1))}
-                className="w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                onChange={(e) => {
+                  const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 5);
+                  setQuantidade(digitsOnly);
+                }}
+                placeholder="Digite a qtd..."
+                className="w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 required
               />
             </div>
