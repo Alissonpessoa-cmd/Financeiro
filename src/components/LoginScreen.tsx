@@ -52,12 +52,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ collaborators, onLogin
       return;
     }
 
-    // 2. Check Comodatos-only user (Alecya)
+    // 2. Check Comodatos-only users (Alecya & Monitoramento)
     if (
-      cleanInputUser === 'alecya' &&
+      (cleanInputUser === 'alecya' || cleanInputUser === 'monitoramento') &&
       (cleanPass === 'Financeiro123' || cleanPass === 'Finaceiro123')
     ) {
-      const session: UserSession = { name: 'Alecya', role: 'comodato' };
+      const displayName = cleanInputUser === 'alecya' ? 'Alecya' : 'Monitoramento';
+      const session: UserSession = { name: displayName, role: 'comodato' };
       saveSession(session);
       onLoginSuccess(session);
       return;
@@ -147,7 +148,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ collaborators, onLogin
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Seu nome (ex: Alisson, João Paulo, Alecya, Paulo...)"
+                  placeholder="Seu nome (ex: Alisson, João Paulo, Alecya, Monitoramento...)"
                   className="w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1e6fc4]"
                   autoFocus
                 />

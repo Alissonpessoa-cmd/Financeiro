@@ -150,12 +150,12 @@ export default function App() {
         sessionStorage.getItem('painel_fin_session');
       if (raw) {
         const parsed = JSON.parse(raw) as UserSession;
-        if (
-          parsed &&
-          parsed.role === 'comodato' &&
-          parsed.name?.trim().toLowerCase() === 'paulo'
-        ) {
+        const parsedLower = parsed?.name?.trim().toLowerCase();
+        if (parsed && parsed.role === 'comodato' && parsedLower === 'paulo') {
           return { name: 'Paulo', role: 'colab' };
+        }
+        if (parsed && parsedLower === 'monitoramento' && parsed.role !== 'comodato') {
+          return { name: 'Monitoramento', role: 'comodato' };
         }
         return parsed;
       }
@@ -170,7 +170,7 @@ export default function App() {
           role:
             lower === 'alisson'
               ? 'manager'
-              : lower === 'alecya'
+              : lower === 'alecya' || lower === 'monitoramento'
               ? 'comodato'
               : 'colab',
         };

@@ -36,6 +36,15 @@ const COLOR_PRESETS = [
   '#0d3b73', // Navy
 ];
 
+const FUNCTION_PRESETS = [
+  'Comodato',
+  'Controle de Comodatos',
+  'Monitoramento de Comodatos',
+  'Prestação de contas',
+  'Faturamento',
+  'Fechamento Noturno',
+];
+
 export const CollaboratorModal: React.FC<CollaboratorModalProps> = ({
   isOpen,
   onClose,
@@ -240,9 +249,10 @@ export const CollaboratorModal: React.FC<CollaboratorModalProps> = ({
                           </span>
                           <input
                             type="text"
+                            list="collaborator-function-presets"
                             value={fn.a}
                             onChange={(e) => handleUpdateFunctionRow(idx, 'a', e.target.value)}
-                            placeholder="Nome da função (ex: Faturamento, Fechamento Noturno...)"
+                            placeholder="Nome da função (ex: Comodato, Faturamento, Fechamento Noturno...)"
                             className="flex-1 text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
                           />
                           <button
@@ -253,6 +263,29 @@ export const CollaboratorModal: React.FC<CollaboratorModalProps> = ({
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
+                        </div>
+
+                        <div className="pl-7 flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500 mr-0.5">
+                            Atalhos:
+                          </span>
+                          {FUNCTION_PRESETS.map((preset) => {
+                            const isSelected = fn.a.trim().toLowerCase() === preset.toLowerCase();
+                            return (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => handleUpdateFunctionRow(idx, 'a', preset)}
+                                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-[#1e6fc4] text-white border-[#1e6fc4]'
+                                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400 hover:text-[#0d3b73] dark:hover:text-blue-300'
+                                }`}
+                              >
+                                {preset}
+                              </button>
+                            );
+                          })}
                         </div>
 
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pl-7 items-end">
@@ -307,6 +340,11 @@ export const CollaboratorModal: React.FC<CollaboratorModalProps> = ({
                   })}
                 </div>
               )}
+              <datalist id="collaborator-function-presets">
+                {FUNCTION_PRESETS.map((preset) => (
+                  <option key={preset} value={preset} />
+                ))}
+              </datalist>
             </div>
 
             {/* Resumo / Descrição exibida no Dashboard */}

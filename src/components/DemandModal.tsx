@@ -13,6 +13,14 @@ interface DemandModalProps {
   onSaveDemand: (demandData: Omit<Demand, 'id'>, editId?: string) => void;
 }
 
+const FUNCTION_PRESETS = [
+  'Comodato',
+  'Controle de Comodatos',
+  'Monitoramento de Comodatos',
+  'Prestação de contas',
+  'Faturamento',
+];
+
 export const DemandModal: React.FC<DemandModalProps> = ({
   isOpen,
   onClose,
@@ -135,12 +143,37 @@ export const DemandModal: React.FC<DemandModalProps> = ({
             </label>
             <input
               type="text"
+              list="demand-function-presets"
               value={activity}
               onChange={(e) => setActivity(e.target.value)}
-              placeholder="Ex: Faturamento diário, Conciliação bancária..."
+              placeholder="Ex: Comodato, Faturamento diário, Conciliação bancária..."
               className="w-full text-xs font-medium px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
               autoFocus
             />
+            <datalist id="demand-function-presets">
+              {FUNCTION_PRESETS.map((preset) => (
+                <option key={preset} value={preset} />
+              ))}
+            </datalist>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {FUNCTION_PRESETS.map((preset) => {
+                const isSelected = activity.trim().toLowerCase() === preset.toLowerCase();
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setActivity(preset)}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#1e6fc4] text-white border-[#1e6fc4]'
+                        : 'bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400 hover:text-[#0d3b73] dark:hover:text-blue-300'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Frequency & Deadline Row */}
