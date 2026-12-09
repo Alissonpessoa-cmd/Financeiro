@@ -95,6 +95,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ collaborators, onLogin
       (cleanPass === 'Financeiro123' || cleanPass === 'Finaceiro123')
     ) {
       const matchedColab = collaborators[matchedIndex];
+      const normMatched = normalize(matchedColab.n);
+      if (normMatched === 'monitoramento' || normMatched === 'alecya') {
+        const session: UserSession = {
+          name: normMatched === 'alecya' ? 'Alecya' : 'Monitoramento',
+          role: 'comodato',
+        };
+        saveSession(session);
+        onLoginSuccess(session);
+        return;
+      }
       const session: UserSession = {
         name: matchedColab.n,
         role: 'colab',
