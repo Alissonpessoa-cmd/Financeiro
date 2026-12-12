@@ -58,9 +58,11 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
             <div className="text-sm font-bold text-white tabular-nums tracking-wide">
               {isManager
-                ? selectedDashDate
-                  ? formatDate(selectedDashDate)
-                  : 'Nenhuma'
+                ? selectedDashDate === 'all'
+                  ? 'Todas realizadas'
+                  : selectedDashDate
+                    ? formatDate(selectedDashDate)
+                    : 'Nenhuma'
                 : formatDate(texts.data)}
             </div>
           </div>
